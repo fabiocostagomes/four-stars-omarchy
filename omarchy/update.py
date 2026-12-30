@@ -14,8 +14,11 @@ import tempfile
 import zipfile
 
 REPO = "fabiocostagomes/four-stars-omarchy"
-ASSET = "Four-Stars-Omarchy.zip"
-DATA = Path.home() / ".local/share/four-stars-omarchy"
+# Keep both existing commands usable, even when both themes are installed.
+LOCAL = Path(__file__).name == "four-stars-update"
+ASSET = "Four-Stars-Local.zip" if LOCAL else "Four-Stars-Omarchy.zip"
+DATA = Path.home() / ".local/share" / ("four-stars" if LOCAL else "four-stars-omarchy")
+SOLAR_MARKER = ".kame-installed" if LOCAL else ".solar-installed"
 
 
 def digest(path):
@@ -37,14 +40,11 @@ def github(*args):
                           check=True, timeout=180, env=dict(os.environ, GH_PROMPT_DISABLED="1")).stdout
 
 
-def download(release, destination):
+def asset_checksum(release):
     asset = next((a for a in release["assets"] if a["name"] == ASSET), None)
-    if not asset or not asset.get("digest"):
-        raise ValueError("Não foi encontrado o pacote completo com SHA-256.")
-    tag = release["tag_name"]
-    github("release", "download", tag, "--repo", f"github.com/{REPO}",
-           "--pattern", ASSET, "--dir", str(destination))
-    return destination / ASSET, asset["digest"].removeprefix("sha256:")
+    if not asset or not re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""):
+        raise ValueError(f"Não foi encontrado {ASSET} com SHA-256 válido.")
+    return asset["digest"].removeprefix("sha256:")
 
 
 def upgrade(package, checksum, destination, current, tag=None):
@@ -54,6 +54,8 @@ def upgrade(package, checksum, destination, current, tag=None):
         for entry in archive.namelist():
             if Path(entry).is_absolute() or ".." in Path(entry).parts:
                 raise ValueError("O pacote inclui caminhos inválidos.")
+        if ("LOCAL_COLLECTION" in archive.namelist()) != LOCAL:
+            raise ValueError(f"Pacote incompatível com esta instalação. Usa {ASSET}.")
         newest = archive.read("VERSION").decode().strip()
         if tag and "v" + newest != tag:
             raise ValueError("A versão do pacote difere da publicação.")
@@ -61,7 +63,7 @@ def upgrade(package, checksum, destination, current, tag=None):
             raise ValueError("O pacote é mais antigo do que a versão instalada.")
         archive.extractall(destination)
     args = ["bash", "install.sh"]
-    if not (DATA / ".solar-installed").exists():
+    if not (DATA / SOLAR_MARKER).exists():
         args.append("--base-only")
     subprocess.run(args, cwd=destination, check=True)
 
@@ -71,15 +73,27 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Consultar a última versão sem instalar.")
     mode.add_argument("--version", action="store_true", help="Mostrar a versão local sem usar a rede.")
-    for action, description in (
+    mode.add_argument("--source", action="store_true", help="Mostrar o repositório e o pacote usados nas atualizações.")
+    operations = [
         ("--doctor", "Verificar os ficheiros e o temporizador sem os alterar."),
         ("--performance", "Consultar tempos, memória e espaço local."),
         ("--rollback", "Repor a versão local anterior sem rede."),
-    ):
+    ]
+    if LOCAL:
+        operations.extend([
+            ("--group", "Agrupar variantes dos fundos mantendo a seleção."),
+            ("--show-all", "Mostrar todas as variantes fixas."),
+            ("--rain-on", "Ativar a consulta diária ao Open-Meteo com coordenadas arredondadas."),
+            ("--rain-off", "Desativar a previsão e voltar ao ciclo solar."),
+        ])
+    for action, description in operations:
         mode.add_argument(action, dest="operation", action="store_const", const=action, help=description)
     mode.add_argument("--offline", nargs=2, metavar=("ZIP", "SHA256"),
                       help="Instalar um pacote local verificado, sem usar o GitHub CLI.")
     args = parser.parse_args()
+    if args.source:
+        print(f"https://github.com/{REPO} · {ASSET}")
+        return
     state = json.loads((DATA / ".theme-installed").read_text())
     current = state["version"]
     if args.operation:
@@ -103,14 +117,16 @@ def main():
     newest = tag.removeprefix("v")
     if not tag.startswith("v") or release["draft"] or release["prerelease"]:
         raise ValueError("A publicação não é uma versão estável.")
+    checksum = asset_checksum(release)
     if version(newest) <= version(current):
         print(f"Four Stars {current} já está atualizado.")
         return
     print(f"Four Stars {current} → {newest}", flush=True)
     if not args.check:
         with tempfile.TemporaryDirectory(prefix="four-stars-") as work:
-            package, checksum = download(release, Path(work))
-            upgrade(package, checksum, Path(work), current, tag)
+            github("release", "download", tag, "--repo", f"github.com/{REPO}",
+                   "--pattern", ASSET, "--dir", work)
+            upgrade(Path(work) / ASSET, checksum, Path(work), current, tag)
 
 
 if __name__ == "__main__":

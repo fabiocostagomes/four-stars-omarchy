@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack, nullcontext
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -16,28 +17,51 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = Path.home()
-THEME = HOME / ".config/omarchy/themes/four-stars-omarchy"
-DATA = HOME / ".local/share/four-stars-omarchy"
-STATE = HOME / ".local/state/four-stars-omarchy"
+# The code-only archive opts in explicitly. Installed helpers also work after
+# the archive is deleted, including on machines with both editions installed.
+LOCAL = ROOT == HOME / ".local/share/four-stars" or (ROOT / "LOCAL_COLLECTION").is_file()
+SLUG = "dragon-ball" if LOCAL else "four-stars-omarchy"
+APP = "four-stars" if LOCAL else "four-stars-omarchy"
+UNIT = "four-stars-kame" if LOCAL else "four-stars-omarchy-solar"
+WALLPAPER = "10-kame-house-dinamica.jpg" if LOCAL else "4-atlantic-light.jpg"
+PREFIX = "dragon-ball/" if LOCAL else ""
+FRAME_DIR = "kame-house" if LOCAL else "solar"
+SOLAR_SCRIPT = "omarchy/kame.py" if LOCAL else "omarchy/solar.py"
+THEME = HOME / ".config/omarchy/themes" / SLUG
+DATA = HOME / ".local/share" / APP
+STATE = HOME / ".local/state" / APP
 OMARCHY = HOME / ".local/state/omarchy"
 UNITS = HOME / ".config/systemd/user"
-TARGET = HOME / ".config/omarchy/backgrounds/four-stars-omarchy/4-atlantic-light.jpg"
-UPDATER = HOME / ".local/bin/four-stars-omarchy-update"
+TARGET = HOME / ".config/omarchy/backgrounds" / SLUG / WALLPAPER
+RAIN = HOME / ".config" / APP / "rain.enabled"
+VISIBLE = THEME / "backgrounds"
+VARIANTS = DATA / "variants"
+SESSION = OMARCHY / "current/theme/backgrounds"
+# Dawn, morning, afternoon, sunset, twilight and night. Also stored in the
+# installed manifest so the isolated service needs no imports from the theme.
+CYCLES = {
+    "01-nuvem-magica-dinamica.jpg": [18, 1, 1, 1, 19, 19],
+    "03-shenron-dinamico.jpg": [3, 3, 3, 20, 20, 3],
+    "06-eclipse-de-vegeta-dinamico.jpg": [23, 23, 23, 6, 6, 6],
+    "24-monte-paozu-dinamico.jpg": [24, 24, 25, 25, 26, 26],
+}
+GROUPED = {2, 21, 22}.union(*CYCLES.values())
+UPDATER = HOME / ".local/bin" / f"{APP}-update"
 BASE_STATE = DATA / ".theme-installed"
-SOLAR_STATE = DATA / ".solar-installed"
+SOLAR_STATE = DATA / (".kame-installed" if LOCAL else ".solar-installed")
 BACKUP = STATE / "previous.zip"
 BLOCK = 256 * 1024
-TIMER = "four-stars-omarchy-solar.timer"
-SERVICE = "four-stars-omarchy-solar.service"
+TIMER = UNIT + ".timer"
+SERVICE = UNIT + ".service"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
 SCHEDULE = RUNTIME / "systemd/user" / (TIMER + ".d") / "50-four-stars-solar.conf"
-FRAMES = ("1-dawn.jpg", "2-day.jpg", "3-sunset.jpg",
-          "4-dusk.jpg", "5-night.jpg")
-BASE = {"colors.toml": THEME / "colors.toml",
+FRAMES = (("1-amanhecer.jpg", "2-meio-dia.jpg", "3-por-do-sol.jpg", "4-crepusculo.jpg", "5-noite.jpg")
+          if LOCAL else ("1-dawn.jpg", "2-day.jpg", "3-sunset.jpg", "4-dusk.jpg", "5-night.jpg"))
+BASE = {PREFIX + "colors.toml": THEME / "colors.toml",
         "omarchy/update.py": UPDATER,
         "omarchy/installer.py": DATA / "omarchy/installer.py"}
-SOLAR = {f"solar/{f}": DATA / "solar" / f for f in FRAMES}
-SOLAR.update({"omarchy/solar.py": DATA / "omarchy/solar.py",
+SOLAR = {f"{FRAME_DIR}/{f}": DATA / FRAME_DIR / f for f in FRAMES}
+SOLAR.update({SOLAR_SCRIPT: DATA / SOLAR_SCRIPT,
               f"omarchy/{TIMER}": UNITS / TIMER, f"omarchy/{SERVICE}": UNITS / SERVICE})
 
 
@@ -74,10 +98,10 @@ def check_path(path):
         raise ValueError(f"Era esperado um ficheiro em {path}")
 
 
-def destinations(marker, names):
+def destinations(marker, names, hidden=()):
     """Only these destinations may be written or pruned, even from a saved manifest."""
     if marker == SOLAR_STATE:
-        if set(names) != SOLAR.keys():
+        if set(names) != SOLAR.keys() or hidden:
             raise ValueError("O registo do complemento solar está incompleto.")
         return SOLAR
     files = BASE.copy()
@@ -85,17 +109,70 @@ def destinations(marker, names):
     for name in names:
         if name in files:
             continue
-        match = re.fullmatch(r"backgrounds/([0-9]+)-[^/\n]+\.jpg", name)
+        match = re.fullmatch(re.escape(PREFIX) + r"backgrounds/([0-9]+)-[^/\n]+\.jpg", name)
         if not match or Path(name).name == TARGET.name:
             raise ValueError(f"Nome de fundo inválido {name!r}")
         number = int(match[1])
-        if number in (0, 4) or number in numbers:
+        if not number or number in numbers or number == (10 if LOCAL else 4):
             raise ValueError(f"Numeração de fundo inválida ou repetida em {name}")
         numbers.add(number)
-        files[name] = THEME / "backgrounds" / Path(name).name
+        if name in hidden and (not LOCAL or number not in GROUPED):
+            raise ValueError(f"Variante desconhecida em {name}")
+        files[name] = (VARIANTS if name in hidden else VISIBLE) / Path(name).name
+    if not set(hidden) <= set(names) - BASE.keys():
+        raise ValueError("Lista de variantes inválida.")
     if not numbers or set(names) != files.keys():
         raise ValueError("Faltam fundos ou ficheiros do tema.")
     return files
+
+
+def paths(marker, state):
+    return destinations(marker, state["files"], state.get("hidden", ()))
+
+
+def numbered(state):
+    return {int(Path(name).name.split("-", 1)[0]): name for name in state["files"]
+            if name.startswith(PREFIX + "backgrounds/")}
+
+
+def active_theme():
+    name = OMARCHY / "current/theme.name"
+    return name.is_file() and name.read_text().strip() == SLUG
+
+
+def selected():
+    link = OMARCHY / "current/background"
+    if link.is_symlink():
+        path = link.resolve()
+        if path.parent != SESSION or active_theme():
+            yield path
+        # Omarchy saves a theme's last image when leaving the theme.
+        if active_theme() and path.is_file():
+            return
+    saved = OMARCHY / "theme-backgrounds" / SLUG
+    if saved.is_file() and not saved.is_symlink():
+        yield Path(saved.read_text().strip())
+
+
+def layout(state, group, rain):
+    """Keep the user's current and remembered fixed choices selectable."""
+    pinned = {p.name for p in selected() if p.parent in (VISIBLE, SESSION)}
+    hidden = [name for n, name in numbered(state).items()
+              if group and n in GROUPED and (n != 22 or rain) and Path(name).name not in pinned]
+    return dict(state, hidden=sorted(hidden), grouped=group)
+
+
+def outputs(solar, base=None):
+    """Return each managed output and the source checksums allowed there."""
+    result = {TARGET: {f: solar["files"][FRAME_DIR + "/" + f] for f in FRAMES}}
+    if solar.get("cycles"):
+        if base is None:
+            base = read_state(BASE_STATE)
+        originals = {n: (Path(key).name, base["files"][key]) for n, key in numbered(base).items()}
+        result[TARGET].update(originals[n] for n in (21, 22))
+        for name, sequence in solar["cycles"].items():
+            result[TARGET.parent / name] = dict(originals[n] for n in sequence)
+    return result
 
 
 def read_state(marker, raw=None):
@@ -105,7 +182,9 @@ def read_state(marker, raw=None):
     if not isinstance(hashes, dict) or not all(isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h)
                                                for h in hashes.values()):
         raise ValueError(f"Registo de integridade inválido em {marker.name}")
-    destinations(marker, hashes)
+    paths(marker, state)
+    if "cycles" in state and (not LOCAL or marker != SOLAR_STATE or state["cycles"] != CYCLES):
+        raise ValueError("Registo de conjuntos dinâmicos inválido.")
     return state
 
 
@@ -113,7 +192,7 @@ def inspect_files(marker):
     check_path(marker)
     state = read_state(marker)
     issues = []
-    for name, path in destinations(marker, state["files"]).items():
+    for name, path in paths(marker, state).items():
         try:
             check_path(path)
             if digest(path) != state["files"][name]:
@@ -123,55 +202,75 @@ def inspect_files(marker):
     if marker == BASE_STATE and not os.access(UPDATER, os.X_OK):
         issues.append("Falta a permissão de execução do atualizador.")
     if marker == SOLAR_STATE:
-        check_path(TARGET)
-        actual = digest(TARGET) if TARGET.exists() else None
-        if not any(actual == state["files"][f"solar/{f}"] for f in FRAMES):
-            issues.append("A imagem dinâmica está em falta ou não corresponde a nenhuma fase.")
+        for target, choices in outputs(state).items():
+            check_path(target)
+            if not target.is_file() or digest(target) not in choices.values():
+                issues.append(f"A imagem dinâmica {target.name} está em falta ou foi modificada.")
     return state, issues
 
 
 def package(marker, release):
-    names = list(SOLAR if marker == SOLAR_STATE else BASE)
-    if marker == BASE_STATE:
-        names.extend(str(p.relative_to(ROOT)) for p in sorted((ROOT / "backgrounds").glob("*.jpg")))
-    files = destinations(marker, names)
-    hashes = {}
-    for name in files:
+    """Update programs from the archive. The local edition keeps every asset in place."""
+    if LOCAL:
+        check_path(marker)
+        if not marker.is_file():
+            raise ValueError("Este pacote requer uma coleção local instalada. Para começar, usa Four-Stars-Omarchy.zip.")
+        previous = read_state(marker)
+        if version(previous["version"]) < (1, 1, 0):
+            raise ValueError("A coleção local requer a versão 1.1.0 ou posterior.")
+        # Do not scan HOME for new pictures, regroup a pinned choice or trust
+        # archive-supplied replacements for local files, even in a custom ZIP.
+        state = dict(previous, version=release, files=previous["files"].copy())
+        names = [k for k in state["files"] if k.startswith("omarchy/")]
+    else:
+        names = list(SOLAR if marker == SOLAR_STATE else BASE)
+        if marker == BASE_STATE:
+            names.extend(str(p.relative_to(ROOT)) for p in sorted((ROOT / "backgrounds").glob("*.jpg")))
+        destinations(marker, names)
+        state = {"version": release, "files": {}}
+    for name in names:
         src = ROOT / name
         if src.is_symlink() or not src.is_file() or not src.stat().st_size:
             raise ValueError(f"Ficheiro em falta ou inválido no pacote {name}")
-        hashes[name] = digest(src)
-    return {"version": release, "files": hashes}
+        state["files"][name] = digest(src)
+    return state
 
 
 def plan(marker, wanted, source, rollback=False):
     """Preflight all paths before writing anything. Never prune an unknown file."""
     check_path(marker)
-    old = {}
+    old, previous = {}, {}
     if marker.is_file():
         state = read_state(marker)
         if not rollback and version(state["version"]) > version(wanted["version"]):
             raise ValueError("Já existe uma versão mais recente neste computador.")
         old = state["files"]
+        previous = paths(marker, state)
     hashes = wanted["files"]
-    files = destinations(marker, hashes)
-    previous = destinations(marker, old) if old else {}
+    files = paths(marker, wanted)
     changes = {}
-    for name, dest in {**previous, **files}.items():
+    for name, dest in previous.items():
+        if dest == files.get(name):
+            continue
+        check_path(dest)
+        if dest.exists():
+            if digest(dest) != old.get(name, hashes.get(name)):
+                raise ValueError(f"Ficheiro local diferente em {dest}. Guarda as tuas alterações antes de atualizar.")
+            changes[dest] = None
+    for name, dest in files.items():
         check_path(dest)
         current = digest(dest) if dest.exists() else None
         if current == hashes.get(name) and (dest != UPDATER or os.access(dest, os.X_OK)):
             continue
         if current is not None and current not in (old.get(name), hashes.get(name)):
             raise ValueError(f"Ficheiro local diferente em {dest}. Guarda as tuas alterações antes de atualizar.")
-        if name not in files:
-            changes[dest] = None
-            continue
+        if LOCAL and source == ROOT and not name.startswith("omarchy/"):
+            raise ValueError(f"Falta o ficheiro local {dest}. Recupera-o antes de atualizar.")
         # A ZIP can pass its CRC check but disagree with the saved manifest.
         # Reject it before stopping the timer, including during a dry run.
         if rollback and digest(source / name) != hashes[name]:
             raise ValueError(f"Falhou a verificação de {name}")
-        changes[dest] = Payload(source / name, hashes[name])
+        changes[dest] = Payload(source / name if source else previous[name], hashes[name])
     raw = json.dumps(wanted, sort_keys=True, indent=2).encode()
     if not marker.exists() or marker.read_bytes() != raw:
         changes[marker] = raw
@@ -227,7 +326,7 @@ def make_backup(release, include_solar, stage):
             state = read_state(marker)
             if archive:
                 archive.writestr(marker.name, marker.read_bytes())
-            for name, path in destinations(marker, state["files"]).items():
+            for name, path in paths(marker, state).items():
                 check_path(path)
                 with archive.open(name, "w") if archive else nullcontext() as member:
                     value = digest(path, member)
@@ -246,11 +345,18 @@ def restore_plan(archive):
             or version(state["version"]) >= version(current)):
         raise ValueError("Esta cópia não corresponde à versão instalada.")
     source = zipfile.Path(archive)
+    if not SOLAR_STATE.is_file():
+        # The user may have removed the add-on since this backup was made.
+        state.pop("hidden", None)
+        state.pop("grouped", None)
+    elif state.get("grouped"):
+        state = layout(state, True, RAIN.is_file())
     changes = plan(BASE_STATE, state, source, rollback=True)
+    solar = None
     if SOLAR_STATE.name in archive.namelist() and SOLAR_STATE.is_file():
         solar = read_state(SOLAR_STATE, archive.read(SOLAR_STATE.name))
         changes.update(plan(SOLAR_STATE, solar, source, rollback=True))
-    return state["version"], changes
+    return state, solar, changes
 
 
 def preserve_selection(changes):
@@ -260,7 +366,7 @@ def preserve_selection(changes):
     if not removed:
         return
     link = OMARCHY / "current/background"
-    remembered = OMARCHY / "theme-backgrounds/four-stars-omarchy"
+    remembered = OMARCHY / "theme-backgrounds" / SLUG
     renamed = {data.checksum: path for path, data in changes.items()
                if path.parent == THEME / "backgrounds" and data is not None}
     if link.is_symlink() and (path := link.resolve()) in removed:
@@ -275,34 +381,90 @@ def preserve_selection(changes):
                 changes[remembered] = (str(saved.with_name(new.name)) + "\n").encode()
 
 
-def apply(changes, refresh, new_install, markers, stage, rollback):
+def sync_session(changes, base):
+    """Update only verified copies of our pictures in Omarchy's active theme."""
+    if not base or not SESSION.is_dir() or not active_theme():
+        return
+    for name in numbered(base).values():
+        visible = VISIBLE / Path(name).name
+        if visible not in changes:
+            continue
+        copy = SESSION / visible.name
+        check_path(copy)
+        if changes[visible] is None:
+            if copy.exists() and digest(copy) == base["files"][name]:
+                if copy in selected():
+                    raise ValueError("A seleção mudou durante a instalação. Volta a tentar.")
+                changes[copy] = None
+        elif not copy.exists():
+            changes[copy] = changes[visible]
+
+
+def protect_outputs(changes, solar, base):
+    """Validate managed images before an upgrade, downgrade or removal."""
+    old = {}
+    if SOLAR_STATE.exists():
+        old = outputs(read_state(SOLAR_STATE))
+    wanted = outputs(solar, base) if solar else {}
+    for path in old.keys() | wanted.keys():
+        check_path(path)
+        if path not in wanted and path in selected():
+            raise ValueError("Escolhe um fundo fixo antes de remover o conjunto selecionado.")
+        if not path.exists():
+            continue
+        actual = digest(path)
+        if path not in old or actual not in old[path].values():
+            raise ValueError(f"O fundo em {path} foi alterado localmente.")
+        if path not in wanted:
+            changes[path] = None
+        elif actual not in wanted[path].values():
+            # A stopped timer must still display a valid frame after a downgrade.
+            name = next((f for f, h in old[path].items() if h == actual and f in wanted[path]),
+                        next(iter(wanted[path])))
+            frame = (DATA / FRAME_DIR / name if name in FRAMES else
+                     paths(BASE_STATE, base)[PREFIX + "backgrounds/" + name])
+            changes[path] = changes.get(frame, Payload(frame, wanted[path][name]))
+    return set(wanted)
+
+
+def apply(changes, refresh, new_install, markers, stage, rollback, base, targets):
     """Restore the replaced files and the previous timer state on failure."""
-    # Add replacements before migrating references and removing obsolete files.
-    ordered = sorted(changes, key=lambda p: (changes[p] is None, isinstance(changes[p], Path)))
-    previous = {path: snapshot(path, stage / str(i)) for i, path in enumerate(ordered)}
+    previous = {}
+    created = set()
     if refresh:
-        check_path(TARGET)
         check_path(SCHEDULE)
         systemctl("show-environment")
         running = systemctl("is-active", "--quiet", TIMER, check=False)
-        if TARGET not in previous:
-            previous[TARGET] = snapshot(TARGET, stage / "wallpaper")
-        previous[SCHEDULE] = snapshot(SCHEDULE, stage / "schedule")
-    created = {p for path in previous for p in path.parents if not p.exists()}
     try:
         if refresh and running:
             systemctl("stop", TIMER, SERVICE)
-        if refresh:
-            SCHEDULE.unlink(missing_ok=True)
-        for path in ordered:
-            mode = 0o755 if path == UPDATER else 0o644
-            write(path, changes[path], mode)
+        # Release the switcher's lock before starting the service, which also takes it.
+        with ExitStack() as stack:
+            if RUNTIME.is_dir() and changes:
+                lock = stack.enter_context((RUNTIME / "omarchy-theme-set.lock").open("a"))
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            preserve_selection(changes)
+            sync_session(changes, base)
+            if any(path in selected() for path, data in changes.items()
+                   if data is None and path.parent == TARGET.parent):
+                raise ValueError("A seleção mudou durante a instalação. Volta a tentar.")
+            ordered = sorted(changes, key=lambda p: (changes[p] is None, isinstance(changes[p], Path)))
+            affected = set(ordered)
+            if refresh:
+                affected.update(targets | {SCHEDULE})
+            previous = {path: snapshot(path, stage / str(i)) for i, path in enumerate(affected)}
+            created = {p for path in previous for p in path.parents if not p.exists()}
+            if refresh:
+                SCHEDULE.unlink(missing_ok=True)
+            for path in ordered:
+                mode = 0o755 if path == UPDATER else 0o644
+                write(path, changes[path], mode)
         if refresh:
             systemctl("daemon-reload")
-            if running or new_install or not TARGET.exists():
+            if running or new_install or any(not p.exists() for p in targets):
                 systemctl("start", SERVICE)
                 if not TARGET.is_file() or not TARGET.stat().st_size:
-                    raise ValueError("O serviço não criou a miniatura do farol.")
+                    raise ValueError("O serviço não criou a imagem dinâmica.")
             if new_install:
                 systemctl("enable", "--now", TIMER)
             elif running:
@@ -340,50 +502,100 @@ def apply(changes, refresh, new_install, markers, stage, rollback):
 
 def install(args, stage, archive):
     fresh = not SOLAR_STATE.exists()
-    if args.rollback:
-        release, changes = restore_plan(archive)
-        solar_requested = SOLAR_STATE in changes
+    previous = read_state(BASE_STATE) if BASE_STATE.is_file() else None
+    solar = None
+    changes = {}
+    settings = args.group or args.show_all or args.rain_on or args.rain_off
+    if settings:
+        if not previous or fresh or not read_state(SOLAR_STATE).get("cycles"):
+            raise ValueError("Instala primeiro o pacote completo com os conjuntos dinâmicos.")
+        check_path(RAIN)
+        if RAIN.is_file() and RAIN.read_bytes() != b"open-meteo\n":
+            raise ValueError(f"Ficheiro local diferente em {RAIN}.")
+        rain = args.rain_on or (RAIN.is_file() and not args.rain_off)
+        group = args.group or (previous.get("grouped", True) and not args.show_all)
+        base = layout(previous, group, rain)
+        changes = plan(BASE_STATE, base, None)
+        if rain != RAIN.is_file():
+            changes[RAIN] = b"open-meteo\n" if rain else None
+        solar = read_state(SOLAR_STATE)
+    elif args.rollback:
+        base, solar, changes = restore_plan(archive)
     else:
         release = (ROOT / "VERSION").read_text().strip()
         version(release)
-        changes = {}
-        solar_requested = not args.base_only
         if args.solar_only and not (THEME / "colors.toml").is_file():
             raise ValueError("Instala primeiro o tema Four Stars Omarchy.")
-        if solar_requested and fresh and any(p.exists() for p in [TARGET, *SOLAR.values()]):
-            raise ValueError("Há ficheiros do farol sem identificação do instalador.")
-        for marker in (BASE_STATE, SOLAR_STATE):
-            if (marker == BASE_STATE and args.solar_only) or (marker == SOLAR_STATE and args.base_only):
-                continue
-            changes.update(plan(marker, package(marker, release), ROOT))
-        if BASE_STATE in changes and BASE_STATE.exists() and read_state(BASE_STATE)["version"] != release:
+        include_solar = not fresh if LOCAL else not args.base_only
+        if include_solar and fresh and any(p.exists() for p in [TARGET, *SOLAR.values()]):
+            raise ValueError("Há ficheiros do complemento solar sem identificação do instalador.")
+        base = previous if args.solar_only else package(BASE_STATE, release)
+        if include_solar:
+            solar = package(SOLAR_STATE, release)
+            changes.update(plan(SOLAR_STATE, solar, ROOT))
+        if not args.solar_only:
+            changes.update(plan(BASE_STATE, base, ROOT))
+        if BASE_STATE in changes and previous and previous["version"] != release:
             check_path(BACKUP)
-            include_solar = solar_requested and not fresh
-            make_backup(release, include_solar, stage)
+            make_backup(release, include_solar and not fresh, stage)
 
-    preserve_selection(changes)
-    refresh = solar_requested and (not TARGET.exists() or bool(set(SOLAR.values()) & changes.keys()))
-    if solar_requested:
-        check_path(TARGET)
-        if TARGET.exists():
-            images = [DATA / "solar" / name for name in FRAMES]
-            old_frames = {digest(path): path for path in images if path.is_file()}
-            selected = old_frames.get(digest(TARGET))
-            if selected is None:
-                raise ValueError(f"O fundo em {TARGET} foi alterado localmente.")
-            if selected in changes:
-                changes[TARGET] = changes[selected]
-
-    label = "Farol" if args.solar_only else "Four Stars"
+    targets = protect_outputs(changes, solar, base) if solar else set()
+    refresh = bool(solar and (any(not path.exists() for path in targets) or RAIN in changes
+                              or set(SOLAR.values()) & changes.keys() or targets & changes.keys()))
+    label = "Atlantic Light" if args.solar_only else "Four Stars"
+    release = (solar if args.solar_only else base)["version"]
     if args.dry_run:
+        preserve_selection(changes)
+        sync_session(changes, base)
         count = sum(value is None for value in changes.values())
         print(f"{label} {release} · {len(changes) - count} ficheiros a instalar, {count} a retirar. Nada foi alterado.")
         return
     markers = [] if args.solar_only else [BASE_STATE]
-    if solar_requested:
+    if solar:
         markers.append(SOLAR_STATE)
-    apply(changes, refresh, fresh, markers, stage, args.rollback)
-    print(f"{label} {release} instalado. O tema e o fundo selecionados foram preservados.")
+    apply(changes, refresh, fresh, markers, stage, args.rollback, base, targets)
+    if settings:
+        print(f"Variantes agrupadas · {len(base['hidden'])} · Chuva automática · {'ativa' if RAIN.is_file() else 'inativa'}")
+    else:
+        print(f"{label} {release} instalado. O tema e o fundo selecionados foram preservados.")
+
+
+def remove_addon(stage):
+    if not SOLAR_STATE.exists():
+        print("O complemento não está instalado.")
+        return
+    check_path(SOLAR_STATE)
+    if SOLAR_STATE.stat().st_size:
+        solar = read_state(SOLAR_STATE)
+        for key, path in SOLAR.items():
+            check_path(path)
+            if path.exists() and digest(path) != solar["files"][key]:
+                raise ValueError(f"Ficheiro local diferente em {path}.")
+    changes = {p: None for p in (*SOLAR.values(), SOLAR_STATE, SCHEDULE, RUNTIME / (UNIT + ".applied"))}
+    for path in changes:
+        check_path(path)
+    protect_outputs(changes, None, None)
+    base = None
+    if BASE_STATE.is_file():
+        base = read_state(BASE_STATE)
+        if "grouped" in base:
+            base.pop("hidden", None)
+            base.pop("grouped")
+            changes.update(plan(BASE_STATE, base, None))
+    running = systemctl("is-active", "--quiet", TIMER, check=False)
+    enabled = systemctl("is-enabled", "--quiet", TIMER, check=False)
+    systemctl("disable", "--now", TIMER)
+    try:
+        systemctl("stop", SERVICE)
+        apply(changes, False, False, [BASE_STATE] if base else [], stage, False, base, set())
+    except (Exception, KeyboardInterrupt):
+        if enabled:
+            systemctl("enable", TIMER, check=False)
+        if running:
+            systemctl("start", TIMER, check=False)
+        raise
+    systemctl("daemon-reload")
+    print("Complemento removido. Todos os fundos fixos estão disponíveis.")
 
 
 def doctor():
@@ -397,20 +609,32 @@ def doctor():
         return state
 
     base = inspect(BASE_STATE, "Four Stars")
-    count = sum(name.startswith("backgrounds/") for name in base["files"])
-    print(f"Fundos fixos · {count}")
+    count = sum(name.startswith(PREFIX + "backgrounds/") for name in base["files"])
+    print(f"Fundos fixos · {count} · variantes agrupadas · {len(base.get('hidden', []))}")
     current = OMARCHY / "current"
-    if (current / "theme.name").is_file() and (current / "theme.name").read_text().strip() == "four-stars-omarchy":
+    if active_theme():
         if not (current / "background").is_file():
             issues.append("A seleção do fundo está incompleta. Escolhe um fundo com Super + Ctrl + W.")
         else:
             print(f"Fundo selecionado · {(current / 'background').resolve().name}")
     if SOLAR_STATE.exists():
-        solar = inspect(SOLAR_STATE, "Farol")
-        image = digest(TARGET) if TARGET.exists() else None
-        frame = next((f for f in FRAMES if solar["files"][f"solar/{f}"] == image), None)
-        if frame:
-            print(f"Fase da miniatura · {frame}")
+        solar = inspect(SOLAR_STATE, "Complemento solar")
+        for target, choices in outputs(solar, base).items():
+            image = digest(target) if target.is_file() else None
+            frame = next((f for f, h in choices.items() if h == image), None)
+            print(f"{target.name} · {frame or 'por verificar'}")
+        if solar.get("cycles") and RAIN.is_file():
+            status = "previsão indisponível, ciclo solar"
+            try:
+                cached = json.loads((STATE / "rain.json").read_text())
+                today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+                if cached["day"] == today.timestamp() and isinstance(cached["wet"], list):
+                    status = f"previsão de hoje · {len(cached['wet'])} h de chuva"
+            except (OSError, KeyError, ValueError, TypeError):
+                pass
+            print(f"Chuva automática · Open-Meteo · {status}")
+        elif LOCAL:
+            print("Chuva automática inativa.")
         if systemctl("is-active", "--quiet", TIMER, check=False):
             next_run = subprocess.run(["systemctl", "--user", "show", TIMER, "--value",
                                        "-p", "NextElapseUSecRealtime"], text=True,
@@ -418,14 +642,14 @@ def doctor():
             print(f"Temporizador ativo · próxima execução {next_run or 'desconhecida'}")
             if not next_run or next_run == "n/a":
                 issues.append("Não há uma próxima execução agendada.")
-            if not SCHEDULE.is_file():
-                issues.append("Falta o horário solar. Executa systemctl --user start four-stars-omarchy-solar.service.")
+            if version(solar["version"]) >= (1, 0, 2) and not SCHEDULE.is_file():
+                issues.append(f"Falta o horário solar. Executa systemctl --user start {SERVICE}.")
         else:
             issues.append("Temporizador parado. Se foi intencional, podes mantê-lo assim.")
         if not systemctl("is-enabled", "--quiet", TIMER, check=False):
             issues.append("O temporizador não está configurado para iniciar com a sessão.")
         if systemctl("is-failed", "--quiet", SERVICE, check=False):
-            issues.append("O serviço falhou. Consulta systemctl --user status four-stars-omarchy-solar.service.")
+            issues.append(f"O serviço falhou. Consulta systemctl --user status {SERVICE}.")
     else:
         print("Complemento solar não instalado.")
     if BACKUP.exists():
@@ -469,19 +693,21 @@ def performance():
         return path.stat().st_size if path.exists() else 0
 
     def footprint(marker, state):
-        paths = destinations(marker, state["files"]).values()
-        return size(marker) + sum(size(path) for path in paths)
+        return size(marker) + sum(size(path) for path in paths(marker, state).values())
 
     def mib(value):
         return f"{value / 2**20:.2f} MiB"
 
     base = read_state(BASE_STATE)
     theme = footprint(BASE_STATE, base)
-    solar = footprint(SOLAR_STATE, read_state(SOLAR_STATE)) + size(TARGET) if SOLAR_STATE.exists() else 0
+    solar = 0
+    if SOLAR_STATE.exists():
+        state = read_state(SOLAR_STATE)
+        solar = footprint(SOLAR_STATE, state) + sum(size(p) for p in outputs(state, base))
     backup = size(BACKUP)
     print(f"Four Stars {base['version']} · tamanho lógico dos ficheiros")
     print(f"Tema e ferramentas · {mib(theme)}")
-    print(f"Farol · {mib(solar)}")
+    print(f"Fundos dinâmicos · {mib(solar)}")
     print(f"Cópia anterior · {mib(backup)}")
     print(f"Total · {mib(theme + solar + backup)}")
     if not solar:
@@ -519,13 +745,25 @@ def performance():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--base-only", action="store_true", help="Instalar só os fundos fixos e o atualizador.")
-    mode.add_argument("--solar-only", action="store_true", help="Instalar apenas o complemento solar.")
+    parser.set_defaults(solar_only=False, group=False, show_all=False, rain_on=False, rain_off=False)
+    # Earlier updaters pass --base-only when the solar add-on is absent.
+    mode.add_argument("--base-only", action="store_true",
+                      help=argparse.SUPPRESS if LOCAL else "Instalar só os fundos fixos e o atualizador.")
+    if LOCAL:
+        mode.add_argument("--show-all", action="store_true", help="Mostrar também todas as variantes fixas.")
+        mode.add_argument("--group", action="store_true", help="Agrupar as variantes dos fundos dinâmicos.")
+        mode.add_argument("--rain-on", action="store_true", help="Ativar a previsão diária do Open-Meteo.")
+        mode.add_argument("--rain-off", action="store_true", help="Desativar a previsão e voltar ao ciclo solar.")
+    else:
+        mode.add_argument("--solar-only", action="store_true", help="Instalar apenas o complemento solar.")
     mode.add_argument("--rollback", action="store_true", help="Repor a versão local anterior.")
     mode.add_argument("--doctor", action="store_true", help="Verificar a instalação sem a alterar.")
     mode.add_argument("--performance", action="store_true", help="Consultar tempos, memória e espaço local.")
+    mode.add_argument("--remove-addon", action="store_true", help="Remover o complemento solar.")
     parser.add_argument("--dry-run", action="store_true", help="Procurar conflitos sem instalar.")
     args = parser.parse_args()
+    if args.remove_addon and args.dry_run:
+        parser.error("--remove-addon não aceita --dry-run")
     if args.doctor:
         return doctor()
     if args.performance:
@@ -539,6 +777,8 @@ def main():
             lock = stack.enter_context(path.open("a"))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=STATE, prefix=".install-")))
+        if args.remove_addon:
+            return remove_addon(stage)
         if args.rollback:
             check_path(BACKUP)
             if not BACKUP.is_file():

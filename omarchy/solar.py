@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refresh one opt-in Omarchy wallpaper. Never select a different background."""
+"""Refresh stable Omarchy wallpaper paths. Never select a different background."""
 
 import calendar
 from datetime import datetime, timedelta, timezone
@@ -15,15 +15,22 @@ import tempfile
 import zlib
 
 
-FRAMES = ("1-dawn.jpg", "2-day.jpg", "3-sunset.jpg",
-          "4-dusk.jpg", "5-night.jpg")
-WALLPAPER = "4-atlantic-light.jpg"
+# Both archives ship this file. Keep the existing local service's path so
+# upgrades and offline rollback never have to rename or enable a second unit.
+LOCAL = Path(__file__).name == "kame.py"
+APP = "four-stars" if LOCAL else "four-stars-omarchy"
+SLUG = "dragon-ball" if LOCAL else "four-stars-omarchy"
+UNIT = "four-stars-kame" if LOCAL else "four-stars-omarchy-solar"
+FRAME_DIR = "kame-house" if LOCAL else "solar"
+FRAMES = (("1-amanhecer.jpg", "2-meio-dia.jpg", "3-por-do-sol.jpg", "4-crepusculo.jpg", "5-noite.jpg")
+          if LOCAL else ("1-dawn.jpg", "2-day.jpg", "3-sunset.jpg", "4-dusk.jpg", "5-night.jpg"))
+WALLPAPER = "10-kame-house-dinamica.jpg" if LOCAL else "4-atlantic-light.jpg"
 HOME = Path.home()
 CURRENT = HOME / ".local/state/omarchy/current"
-TARGET = HOME / ".config/omarchy/backgrounds/four-stars-omarchy" / WALLPAPER
+TARGET = HOME / ".config/omarchy/backgrounds" / SLUG / WALLPAPER
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
-SCHEDULE = RUNTIME / "systemd/user/four-stars-omarchy-solar.timer.d/50-four-stars-solar.conf"
+SCHEDULE = RUNTIME / "systemd/user" / (UNIT + ".timer.d") / "50-four-stars-solar.conf"
 
 
 def degrees(value, digits):
@@ -48,7 +55,7 @@ def zone_location(zone, table):
 
 def location():
     # No GPS, IP lookup or network dependency. Do not log coordinates.
-    for path in (HOME / ".config/four-stars-omarchy/location.json",
+    for path in (HOME / ".config" / APP / "location.json",
                  HOME / ".local/state/omarchy/settings/weather.json"):
         try:
             data = json.loads(path.read_text())
@@ -86,14 +93,22 @@ def sun(now, latitude, longitude):
     return math.degrees(math.asin(max(-1, min(1, vertical)))), hour < 0
 
 
-def phase(elevation, morning):
+def slot(elevation, morning):
+    """Dawn, morning, afternoon, sunset, twilight and night."""
     if elevation >= 10:
-        return FRAMES[1]
+        return 1 if morning else 2
     if morning:
-        return FRAMES[0] if elevation >= -6 else FRAMES[4]
+        return 0 if elevation >= -6 else 5
     if elevation >= -2:
-        return FRAMES[2]
-    return FRAMES[3] if elevation >= -10 else FRAMES[4]
+        return 3
+    return 4 if elevation >= -10 else 5
+
+
+SOLAR_FRAME = (0, 1, 1, 2, 3, 4)
+
+
+def phase(elevation, morning):
+    return FRAMES[SOLAR_FRAME[slot(elevation, morning)]]
 
 
 def transitions(now, coords):
@@ -101,7 +116,8 @@ def transitions(now, coords):
     midnight = now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
     def at(second):
-        return phase(*sun(midnight + timedelta(seconds=second), *coords))
+        elevation, morning = sun(midnight + timedelta(seconds=second), *coords)
+        return slot(elevation, morning) if LOCAL else phase(elevation, morning)
 
     previous = at(0)
     for end in range(60, 86401, 60):
@@ -120,11 +136,73 @@ def transitions(now, coords):
         previous = current
 
 
-def schedule(now, coords):
+def rain_hours(data, start):
+    """Open-Meteo's hourly rain and showers cover the hour ending at time."""
+    hourly = data["hourly"]
+    wet = []
+    available = False
+    for end, rain, showers in zip(hourly["time"], hourly["rain"], hourly["showers"], strict=True):
+        begin = end - 3600
+        if start <= begin < start + 86400 and (begin - start) % 3600 == 0:
+            amounts = [v for v in (rain, showers) if type(v) in (int, float) and 0 <= v < 1000]
+            if amounts:
+                available = True
+                if any(amounts):
+                    wet.append(int(begin))
+    if not available:
+        raise ValueError("Sem previsão para hoje.")
+    return sorted(set(wet))
+
+
+def forecast(now, coords):
+    """Reserve today's one request before I/O, even across restarts or timeouts."""
+    day = now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    start = int(day.timestamp())
+    query = f"latitude={coords[0]:.1f}&longitude={coords[1]:.1f}"
+    key = zlib.crc32(query.encode())
+    cache = HOME / ".local/state" / APP / "rain.json"
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(cache, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "r+") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            stream.seek(0)
+            try:
+                cached = json.loads(stream.read())
+                if cached["day"] == start:
+                    if cached.get("place") != key or not isinstance(cached.get("wet"), list):
+                        return []
+                    return [t for t in cached["wet"] if isinstance(t, int)
+                            and start <= t < start + 86400 and t % 3600 == 0]
+            except (ValueError, KeyError, TypeError):
+                pass
+
+            def save(hours):
+                stream.seek(0)
+                json.dump({"day": start, "place": key, "wet": hours}, stream)
+                stream.truncate()
+                stream.flush()
+
+            save(None)
+            url = ("https://api.open-meteo.com/v1/forecast?" + query
+                   + "&hourly=rain,showers&timeformat=unixtime&timezone=GMT&forecast_days=2")
+            result = subprocess.run(
+                ["curl", "--disable", "--silent", "--fail", "--max-time", "6",
+                 "--max-filesize", "65536", "--config", "-"],
+                input=f'url = "{url}"\n', capture_output=True, text=True, timeout=8, check=True)
+            hours = rain_hours(json.loads(result.stdout), start)
+            save(hours)
+            return hours
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return []
+
+
+def schedule(now, coords, wet=()):
     # The drop-in is the cache. Bind its exact bytes to the day and location,
-    # without storing raw coordinates. Bump v1 if the phase rules change.
+    # without storing raw coordinates. Include only changes in the rain forecast.
     day = now.astimezone(timezone.utc).date()
-    key = f"v1|{day}|{coords[0]}|{coords[1]}|".encode()
+    boundaries = set(wet) ^ {t + 3600 for t in wet}
+    key = f"v3|{APP}|{day}|{coords[0]}|{coords[1]}|{sorted(boundaries)}|".encode()
 
     def header(body):
         # A local cache only needs to catch stale or damaged data.
@@ -135,8 +213,12 @@ def schedule(now, coords):
         if separator and stamp == header(body):
             return
 
-    events = "".join(f"OnCalendar={event:%Y-%m-%d %H:%M:%S} UTC\n"
-                     for event in transitions(now, coords))
+    times = set(transitions(now, coords))
+    for second in boundaries:
+        event = datetime.fromtimestamp(second, timezone.utc)
+        if event.date() == day and event.hour:
+            times.add(event)  # Midnight is already covered by the timer unit.
+    events = "".join(f"OnCalendar={event:%Y-%m-%d %H:%M:%S} UTC\n" for event in sorted(times))
     body = ("[Timer]\n" + events).encode()
     SCHEDULE.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=SCHEDULE.parent, delete=False) as tmp:
@@ -187,10 +269,10 @@ def refresh(current, target, stamp, call):
     # Another wallpaper may already be queued while the symlink is still old.
     link = current / "background"
     name = current / "theme.name"
-    if (not name.is_file() or name.read_text().strip() != "four-stars-omarchy"
+    if (not name.is_file() or name.read_text().strip() != SLUG
             or not link.is_symlink() or link.resolve() != target):
         return
-    token = f"{link.lstat().st_mtime_ns} {target.stat().st_ino} {target.stat().st_mtime_ns}"
+    token = f"{target.name} {link.lstat().st_mtime_ns} {target.stat().st_ino} {target.stat().st_mtime_ns}"
     if stamp.exists() and stamp.read_text() == token:
         return
     if call("shell", "selectedBackground") == str(target):
@@ -199,16 +281,49 @@ def refresh(current, target, stamp, call):
         stamp.write_text(token)
 
 
+def sources(now, coords, cycles, wet):
+    index = slot(*sun(now, *coords))
+    house = ROOT / FRAME_DIR / FRAMES[SOLAR_FRAME[index]]
+    if not cycles:
+        return {TARGET: house}
+    base = json.loads((ROOT / ".theme-installed").read_text())
+    hidden = set(base.get("hidden", []))
+    images = {}
+    for name in base["files"]:
+        match = re.fullmatch(r"dragon-ball/backgrounds/([0-9]+)-[^/\n]+\.jpg", name)
+        if match:
+            folder = ROOT / "variants" if name in hidden else HOME / ".config/omarchy/themes" / SLUG / "backgrounds"
+            images[int(match[1])] = folder / Path(name).name
+    spring = (3, 4, 5) if coords[0] >= 0 else (9, 10, 11)
+    if int(now.timestamp()) // 3600 * 3600 in wet:
+        house = images[22]
+    elif index in (1, 2) and now.astimezone().month in spring:
+        house = images[21]
+    result = {TARGET: house}
+    for name, sequence in cycles.items():
+        if not re.fullmatch(r"[0-9]+-[a-z-]+-dinamic[ao]\.jpg", name) or name == TARGET.name:
+            raise ValueError("Nome inválido para o fundo dinâmico.")
+        result[TARGET.parent / name] = images[sequence[index]]
+    return result
+
+
 def main():
     now = datetime.now(timezone.utc)
     coords = location()
-    schedule(now, coords)
-    source = ROOT / "solar" / phase(*sun(now, *coords))
+    marker = ROOT / ".kame-installed"
+    state = json.loads(marker.read_text()) if LOCAL and marker.is_file() else {}
+    cycles = state.get("cycles", {})
+    setting = HOME / ".config" / APP / "rain.enabled"
+    wet = []
+    if cycles and not setting.is_symlink() and setting.is_file() and setting.read_bytes() == b"open-meteo\n":
+        wet = forecast(now, coords)
+    schedule(now, coords, wet)
     # Serialize selection checks with the same lock as Omarchy's own switcher.
     with (RUNTIME / "omarchy-theme-set.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        publish(source, TARGET)
-        refresh(CURRENT, TARGET, RUNTIME / "four-stars-omarchy-solar.applied", ipc)
+        for target, source in sources(now, coords, cycles, wet).items():
+            publish(source, target)
+            refresh(CURRENT, target, RUNTIME / (UNIT + ".applied"), ipc)
 
 
 if __name__ == "__main__":

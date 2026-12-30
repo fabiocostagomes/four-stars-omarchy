@@ -1,6 +1,12 @@
 # Four Stars artwork
 
-These original illustrations were generated with the built-in ImageGen tool for Four Stars. The initial PNGs were 1671–1672 × 941 pixels. The desktop JPEGs use a centred Lanczos export at 3840 × 2160 pixels, quality 94 and 4:4:4 sampling. The five coastal views follow the same composition. The dusk print was used as the visual reference for the other four phases. The screenshots in this project were captured separately in an isolated Omarchy session.
+## Dragon Ball preview
+
+The [GIF](four-stars.gif) (960 × 540) and the [cover](goku-shenron.png) (1440 × 810) show a personal collection inspired by Dragon Ball. The GIF includes the Omarchy wallpaper picker captured in an isolated session. The two preview files are excluded from the project's MIT license. Neither installation package contains them or the original Dragon Ball wallpapers.
+
+## Bundled landscapes
+
+The eight original landscape illustrations were generated with the built-in ImageGen tool for Four Stars. The initial PNGs were 1671–1672 × 941 pixels. The desktop JPEGs use a centred Lanczos export at 3840 × 2160 pixels, quality 94 and 4:4:4 sampling. The five coastal views follow the same composition. The dusk print was used as the visual reference for the other four phases. The [picker screenshot](selector.png) shows the bundled landscapes.
 
 ## Generation prompts
 

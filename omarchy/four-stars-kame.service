@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the Dragon Ball solar wallpapers and optional rain forecast
+ConditionPathExists=%h/.config/omarchy/themes/dragon-ball/colors.toml
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I "%h/.local/share/four-stars/omarchy/kame.py"
+TimeoutStartSec=25s
+NoNewPrivileges=yes
