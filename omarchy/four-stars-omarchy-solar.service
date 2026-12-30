@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Atlantic Light for the local sun position
+ConditionPathExists=%h/.config/omarchy/themes/four-stars-omarchy/colors.toml
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I "%h/.local/share/four-stars-omarchy/omarchy/solar.py"
+TimeoutStartSec=25s
+NoNewPrivileges=yes

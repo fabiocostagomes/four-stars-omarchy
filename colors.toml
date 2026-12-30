@@ -1,0 +1,39 @@
+# Four Stars Omarchy
+mode = "dark"
+
+accent = "#ff933d"
+selection = "#23446b"
+muted = "#6885a4"
+
+splash_accent = "#ff933d"
+splash_foreground = "#fff1d2"
+
+background = "#091729"
+dark_background = "#061121"
+darker_background = "#040c18"
+lighter_background = "#142943"
+
+foreground = "#f3ead9"
+dark_foreground = "#92abc5"
+light_foreground = "#fff1d2"
+bright_foreground = "#fff9ec"
+
+# Warm gold gradient on the active window.
+hyprland_active_border = "rgb(ff762c) rgb(ffab32) rgb(ffda69) 40deg"
+hyprland_inactive_border = "rgba(405d7bba)"
+
+red = "#ff705e"
+yellow = "#ffcf58"
+orange = "#ff8938"
+green = "#64d99b"
+cyan = "#52d8ee"
+blue = "#71b1ff"
+magenta = "#ef93bf"
+brown = "#bf8663"
+
+bright_red = "#ff9885"
+bright_yellow = "#ffe68d"
+bright_green = "#9af2b8"
+bright_cyan = "#9af2ff"
+bright_blue = "#a5ceff"
+bright_magenta = "#ffbcdb"
