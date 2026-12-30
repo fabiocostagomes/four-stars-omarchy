@@ -1,8 +1,8 @@
 # Four Stars artwork
 
-## Dragon Ball preview
+## Dragon Ball
 
-The [GIF](four-stars.gif) (960 × 540) and the [cover](goku-shenron.png) (1440 × 810) show a personal collection inspired by Dragon Ball. The GIF includes the Omarchy wallpaper picker captured in an isolated session. The two preview files are excluded from the project's MIT license. Neither installation package contains them or the original Dragon Ball wallpapers.
+The [GIF](four-stars.gif) (960 × 540) and the [cover](goku-shenron.png) (1440 × 810) show artwork from the [complete Dragon Ball edition](../README.md#dragon-ball). The GIF includes the Omarchy wallpaper picker captured in an isolated session. The Dragon Ball JPEGs are distributed separately through GitHub Releases. The [artwork notice](../collection/ARTWORK.md) applies to the collection and the preview. These images are excluded from the project's MIT license.
 
 ## Bundled landscapes
 

@@ -1,31 +1,62 @@
 # Four Stars for Omarchy
 
-A Dragon Ball-inspired dark theme for Omarchy. Four Stars pairs midnight blue with ivory text, amber borders and a wallpaper picker that follows the sun.
+A dark Omarchy theme inspired by Dragon Ball, with amber borders and ivory text on midnight blue. Install the collection in the preview or choose a set of original landscapes. Both editions can live side by side.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/goku-shenron.png">
   <img src="docs/four-stars.gif" alt="Goku faces Shenron above the sea. The Omarchy picker shows night skies and a snowy campfire." width="960">
 </picture>
 
-[Português](docs/pt-PT.md) · [Static cover](docs/goku-shenron.png) · [Bundled wallpaper picker](docs/selector.png) · [Download](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
-
-The preview shows a personal collection. **The download includes three original landscapes and Atlantic Light**, a lighthouse with five solar phases. The full-resolution Dragon Ball wallpapers stay private.
+[Português](docs/pt-PT.md) · [Static cover](docs/goku-shenron.png) · [Landscape preview](docs/selector.png) · [Releases and checksums](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
 
 ## Install
 
-On Omarchy, run these commands as your normal user. The installer uses Bash, Python 3.11+ and your systemd user session. It keeps your current theme and wallpaper selected.
+| Choose your download | Wallpapers | Select in Omarchy |
+| --- | --- | --- |
+| **[Dragon Ball 4K](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest/download/Four-Stars-Dragon-Ball-4K.zip)** | 25 fixed wallpapers and 5 dynamic sets | Dragon Ball |
+| **[Four Stars Omarchy](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest/download/Four-Stars-Omarchy.zip)** | 3 landscapes and the solar lighthouse | Four Stars Omarchy |
+
+Extract the ZIP into a new folder. Open a terminal there and run these commands as your regular Omarchy user. Both installers work offline with Bash, Python 3.11+ and a systemd user session. They keep your current theme and selection.
 
 ```bash
-git clone --depth 1 https://github.com/fabiocostagomes/four-stars-omarchy.git
-cd four-stars-omarchy
 bash install.sh --dry-run
 bash install.sh
 ```
 
-1. Press <kbd>Super</kbd> + <kbd>Ctrl</kbd> + <kbd>T</kbd> and select **Four Stars Omarchy**.
-2. Press <kbd>Super</kbd> + <kbd>Ctrl</kbd> + <kbd>W</kbd>. Use the arrow keys to browse and <kbd>Enter</kbd> to choose. The lighthouse is the solar wallpaper.
+1. Press <kbd>Super</kbd> + <kbd>Ctrl</kbd> + <kbd>T</kbd> to choose the theme.
+2. Press <kbd>Super</kbd> + <kbd>Ctrl</kbd> + <kbd>W</kbd> to browse wallpapers. Press <kbd>Enter</kbd> to select one.
 
-For the three fixed wallpapers and the updater alone, use `bash install.sh --base-only` for the last command. Run `bash install.sh` later to add the lighthouse. You can also extract `Four-Stars-Omarchy.zip` from the [latest release](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest) and run the installer offline.
+For fixed wallpapers alone, use `bash install.sh --base-only` on a fresh installation. Run `bash install.sh` later to add the solar sets.
+
+<details>
+<summary>Install from Git</summary>
+
+```bash
+git clone --depth 1 https://github.com/fabiocostagomes/four-stars-omarchy.git
+cd four-stars-omarchy
+bash install.sh --dragon-ball
+```
+
+This command uses `curl` to fetch the matching release. It reads only the [30 verified JPEGs](collection/JPEG.sha256) from the ZIP. The code comes from your checkout. To reuse a downloaded ZIP, add `--artwork /path/to/Four-Stars-Dragon-Ball-4K.zip`. For the landscape edition use `bash install.sh` without flags.
+
+</details>
+
+## Dragon Ball
+
+Flying Nimbus, Shenron, Vegeta's Eclipse, Kame House and Mount Paozu follow the local sun. A single timer updates all five thumbnails. Only the selected dynamic wallpaper changes on the desktop. The solar clock works offline. Kame House also has a spring scene that follows the local hemisphere.
+
+The picker starts with **13 fixed choices and 5 dynamic sets**. Related variants stay grouped, and your current fixed selection stays visible. The package contains 30 JPEGs at 3840 × 2160. Kame House at dusk serves as both a fixed image and a solar phase, giving 29 distinct illustrations.
+
+| Command | Result |
+| --- | --- |
+| `four-stars-update --show-all` | Show all 25 fixed variants alongside the five dynamic entries. |
+| `four-stars-update --group` | Group related images again. |
+| `four-stars-update --rain-on` | Enable rain for Kame House. |
+| `four-stars-update --rain-off` | Return to the offline solar cycle. |
+
+Rain is off by default. Enabling it uses `curl` to send coordinates rounded to one decimal place to [Open-Meteo](https://open-meteo.com/) once per UTC day. If the forecast is unavailable, solar mode continues. To set your location for Dragon Ball, use `~/.config/four-stars/location.json` in the format below and run `systemctl --user start four-stars-kame.service`.
+
+Keep personal additions in `~/.config/omarchy/backgrounds/dragon-ball/` with unique names. See [artwork details](collection/ARTWORK.md).
 
 ## One lighthouse, five skies
 
@@ -47,24 +78,23 @@ Keep your own images in `~/.config/omarchy/backgrounds/four-stars-omarchy/`. Res
 
 ## Updates and diagnostics
 
-The installer puts `four-stars-omarchy-update` in `~/.local/bin`. Its messages are in Portuguese. Online updates are manual and use an authenticated GitHub CLI. You can also download the new ZIP, extract it and run `bash install.sh` again. Reselect the theme to refresh an open session after an update.
+Use `four-stars-update` for Dragon Ball and `four-stars-omarchy-update` for landscapes. Both are in `~/.local/bin` and display messages in Portuguese. Online updates are manual and require an authenticated GitHub CLI.
 
-| Command | What it does |
-| --- | --- |
-| `four-stars-omarchy-update --source` | Show the repository and package that this installation uses. |
-| `four-stars-omarchy-update --check` | Check for a newer stable release. |
-| `four-stars-omarchy-update` | Download the release, check its SHA-256 digest and install it. |
-| `four-stars-omarchy-update --doctor` | Check local files, the solar timer and any saved backup. |
-| `four-stars-omarchy-update --performance` | Read disk usage and the last available service measurements. |
-| `four-stars-omarchy-update --rollback` | Restore the previous managed version offline after an upgrade. |
+| Dragon Ball | Landscapes | Action |
+| --- | --- | --- |
+| `four-stars-update --check` | `four-stars-omarchy-update --check` | Check for updates. |
+| `four-stars-update` | `four-stars-omarchy-update` | Download, verify SHA-256 and update. |
+| `four-stars-update --source` | `four-stars-omarchy-update --source` | Show the release source and ZIP. |
+| `four-stars-update --doctor` | `four-stars-omarchy-update --doctor` | Verify the local files, timer and backup. |
+| `four-stars-update --performance` | `four-stars-omarchy-update --performance` | Read disk and service metrics. |
+| `four-stars-update --rollback` | `four-stars-omarchy-update --rollback` | Restore the previous managed version offline. |
 
-An upgrade saves one backup in `~/.local/state/four-stars-omarchy/previous.zip`. If a managed file was edited, the installer stops before overwriting it. To remove solar mode, select a fixed image and run `bash omarchy/uninstall.sh` from the source or extracted package.
+Dragon Ball updates use **Four-Stars-Local.zip** to keep installed JPEGs in place. The full ZIP is for a new installation or restoring missing images. The updater keeps one previous version in `~/.local/state/four-stars/previous.zip` or `~/.local/state/four-stars-omarchy/previous.zip`. Edited files are protected. To remove the solar add-on, select a fixed image and run `bash omarchy/uninstall.sh` from that edition's extracted ZIP.
 
-## Updating an existing local collection
+<details>
+<summary>Offline update or one-time migration from Dragon Ball 1.1.0</summary>
 
-If you already have Four Stars 1.1.0 with the `four-stars-update` command, use **Four-Stars-Local.zip**. It updates the code in place and uses the artwork, palette, grouping and solar settings already on your computer. For a fresh installation, use **Four-Stars-Omarchy.zip** instead.
-
-For the first switch to this repository, download `Four-Stars-Local.zip` and `SHA256SUMS.txt` from the [same release](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest). In the folder containing both files, run the following commands.
+Download `Four-Stars-Local.zip` and `SHA256SUMS.txt` from the [same release](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest). Run the following in their folder.
 
 ```bash
 four-stars-update --offline ./Four-Stars-Local.zip "$(awk '$2 == "Four-Stars-Local.zip" {print $1}' SHA256SUMS.txt)"
@@ -72,16 +102,17 @@ four-stars-update --source
 four-stars-update --doctor
 ```
 
-For later releases use `four-stars-update --check` to check and `four-stars-update` to install. Both editions use this repository. Rolling back to 1.1.0 also restores its previous updater. Keep the verified ZIP for an offline reinstall.
+A rollback to 1.1.0 also restores its previous updater. Keep the verified ZIP for an offline reinstall.
 
-The local collection supports `--group` and `--show-all`. Only `four-stars-update --rain-on` enables a daily Open-Meteo request with coordinates rounded to one decimal place. Use `four-stars-update --rain-off` to disable it. If the forecast is unavailable, the wallpaper follows the local solar cycle.
+</details>
 
 ## Development
 
-Run the local checks with Python 3.11+, `zip` and `unzip`. The script checks shell syntax, runs the test suite in temporary home directories and builds both ZIPs and `SHA256SUMS.txt` in `dist/`. The installer tests simulate the systemd and GitHub commands.
+`bash scripts/check.sh` tests both editions in temporary homes and builds the landscape and code update ZIPs in `dist/`. To also reproduce the 4K package, supply a [released Dragon Ball ZIP](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest/download/Four-Stars-Dragon-Ball-4K.zip) or a directory containing the same JPEG paths. Packaging needs Python 3.11+, `zip` and `unzip`.
 
 ```bash
-bash scripts/check.sh
+bash scripts/check.sh --dragon-ball /path/to/Four-Stars-Dragon-Ball-4K.zip
+(cd dist && sha256sum --strict --check SHA256SUMS.txt)
 ```
 
-The [artwork notes](docs/artwork.md) describe the eight bundled illustrations and the preview. The [MIT license](LICENSE) covers the code, palette and original landscapes. The Dragon Ball preview GIF and cover are excluded. Four Stars is an independent fan project.
+The [MIT license](LICENSE) covers the code, [palette](colors.toml) and [original landscapes](docs/artwork.md). The [Dragon Ball artwork](collection/ARTWORK.md), GIF and cover are excluded. Four Stars is an independent fan project.

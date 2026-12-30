@@ -9,4 +9,4 @@ if command -v systemd-analyze >/dev/null && [[ -S ${XDG_RUNTIME_DIR:-/run/user/$
   systemd-analyze --user verify "$PWD"/omarchy/four-stars-{omarchy-solar,kame}.{service,timer}
 fi
 python3 -B -m unittest discover -s tests -v
-bash scripts/package.sh
+bash scripts/package.sh "$@"

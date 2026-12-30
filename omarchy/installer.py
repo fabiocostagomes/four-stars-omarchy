@@ -17,9 +17,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = Path.home()
-# The code-only archive opts in explicitly. Installed helpers also work after
-# the archive is deleted, including on machines with both editions installed.
-LOCAL = ROOT == HOME / ".local/share/four-stars" or (ROOT / "LOCAL_COLLECTION").is_file()
+# Both Dragon Ball packages use the same installation and updater. Only
+# the complete one includes a manifest for the 30 approved JPEG exports.
+BUNDLE = (ROOT / "LOCAL_COLLECTION").is_file()
+LOCAL = ROOT == HOME / ".local/share/four-stars" or BUNDLE
+COMPLETE = BUNDLE and (ROOT / "JPEG.sha256").is_file()
+CODE_ONLY = LOCAL and not COMPLETE
 SLUG = "dragon-ball" if LOCAL else "four-stars-omarchy"
 APP = "four-stars" if LOCAL else "four-stars-omarchy"
 UNIT = "four-stars-kame" if LOCAL else "four-stars-omarchy-solar"
@@ -209,12 +212,32 @@ def inspect_files(marker):
     return state, issues
 
 
-def package(marker, release):
-    """Update programs from the archive. The local edition keeps every asset in place."""
-    if LOCAL:
+def artwork():
+    """Reject partial, misnumbered or substituted artwork before changing the installation."""
+    expected = {}
+    manifest = ROOT / "JPEG.sha256"
+    if manifest.is_symlink():
+        raise ValueError("Manifesto de imagens inválido.")
+    for line in manifest.read_text().splitlines():
+        checksum, _, key = line.partition("  ")
+        if not re.fullmatch(r"[0-9a-f]{64}", checksum) or key in expected:
+            raise ValueError("Manifesto de imagens inválido.")
+        expected[key] = checksum
+    phases = {f"{FRAME_DIR}/{name}" for name in FRAMES}
+    stills = [k for k in expected if k.startswith(PREFIX + "backgrounds/")]
+    destinations(BASE_STATE, [*BASE, *stills])
+    if (set(expected) != phases.union(stills)
+            or set(numbered({"files": stills})) != set(range(1, 27)) - {10}):
+        raise ValueError("A coleção requer 25 fundos fixos e 5 fases solares.")
+    return expected
+
+
+def package(marker, release, images=None):
+    """The small update keeps registered artwork. The full ZIP can install it afresh."""
+    if CODE_ONLY:
         check_path(marker)
         if not marker.is_file():
-            raise ValueError("Este pacote requer uma coleção local instalada. Para começar, usa Four-Stars-Omarchy.zip.")
+            raise ValueError("Este pacote só atualiza instalações existentes. Usa Four-Stars-Dragon-Ball-4K.zip ou Four-Stars-Omarchy.zip.")
         previous = read_state(marker)
         if version(previous["version"]) < (1, 1, 0):
             raise ValueError("A coleção local requer a versão 1.1.0 ou posterior.")
@@ -225,14 +248,21 @@ def package(marker, release):
     else:
         names = list(SOLAR if marker == SOLAR_STATE else BASE)
         if marker == BASE_STATE:
-            names.extend(str(p.relative_to(ROOT)) for p in sorted((ROOT / "backgrounds").glob("*.jpg")))
+            if COMPLETE:
+                names.extend(k for k in images if k.startswith(PREFIX + "backgrounds/"))
+            else:
+                names.extend(str(p.relative_to(ROOT)) for p in sorted((ROOT / "backgrounds").glob("*.jpg")))
         destinations(marker, names)
         state = {"version": release, "files": {}}
+        if COMPLETE and marker == SOLAR_STATE:
+            state["cycles"] = CYCLES
     for name in names:
         src = ROOT / name
         if src.is_symlink() or not src.is_file() or not src.stat().st_size:
             raise ValueError(f"Ficheiro em falta ou inválido no pacote {name}")
         state["files"][name] = digest(src)
+        if images and name in images and state["files"][name] != images[name]:
+            raise ValueError(f"A imagem {name} não coincide com a soma SHA-256 da coleção.")
     return state
 
 
@@ -264,7 +294,7 @@ def plan(marker, wanted, source, rollback=False):
             continue
         if current is not None and current not in (old.get(name), hashes.get(name)):
             raise ValueError(f"Ficheiro local diferente em {dest}. Guarda as tuas alterações antes de atualizar.")
-        if LOCAL and source == ROOT and not name.startswith("omarchy/"):
+        if CODE_ONLY and source == ROOT and not name.startswith("omarchy/"):
             raise ValueError(f"Falta o ficheiro local {dest}. Recupera-o antes de atualizar.")
         # A ZIP can pass its CRC check but disagree with the saved manifest.
         # Reject it before stopping the timer, including during a dry run.
@@ -526,12 +556,17 @@ def install(args, stage, archive):
         version(release)
         if args.solar_only and not (THEME / "colors.toml").is_file():
             raise ValueError("Instala primeiro o tema Four Stars Omarchy.")
-        include_solar = not fresh if LOCAL else not args.base_only
+        # A code update must never add a timer. Reinstalling the full edition
+        # must also preserve the grouping of an existing solar installation.
+        include_solar = not fresh if CODE_ONLY else not args.base_only or (COMPLETE and not fresh)
+        images = artwork() if COMPLETE else None
         if include_solar and fresh and any(p.exists() for p in [TARGET, *SOLAR.values()]):
             raise ValueError("Há ficheiros do complemento solar sem identificação do instalador.")
-        base = previous if args.solar_only else package(BASE_STATE, release)
+        base = previous if args.solar_only else package(BASE_STATE, release, images)
         if include_solar:
-            solar = package(SOLAR_STATE, release)
+            if COMPLETE:
+                base = layout(base, (previous or {}).get("grouped", True), RAIN.is_file())
+            solar = package(SOLAR_STATE, release, images)
             changes.update(plan(SOLAR_STATE, solar, ROOT))
         if not args.solar_only:
             changes.update(plan(BASE_STATE, base, ROOT))
@@ -542,7 +577,7 @@ def install(args, stage, archive):
     targets = protect_outputs(changes, solar, base) if solar else set()
     refresh = bool(solar and (any(not path.exists() for path in targets) or RAIN in changes
                               or set(SOLAR.values()) & changes.keys() or targets & changes.keys()))
-    label = "Atlantic Light" if args.solar_only else "Four Stars"
+    label = "Dragon Ball" if LOCAL else "Atlantic Light" if args.solar_only else "Four Stars"
     release = (solar if args.solar_only else base)["version"]
     if args.dry_run:
         preserve_selection(changes)
@@ -748,7 +783,7 @@ def main():
     parser.set_defaults(solar_only=False, group=False, show_all=False, rain_on=False, rain_off=False)
     # Earlier updaters pass --base-only when the solar add-on is absent.
     mode.add_argument("--base-only", action="store_true",
-                      help=argparse.SUPPRESS if LOCAL else "Instalar só os fundos fixos e o atualizador.")
+                      help=argparse.SUPPRESS if CODE_ONLY else "Instalar só os fundos fixos e o atualizador.")
     if LOCAL:
         mode.add_argument("--show-all", action="store_true", help="Mostrar também todas as variantes fixas.")
         mode.add_argument("--group", action="store_true", help="Agrupar as variantes dos fundos dinâmicos.")

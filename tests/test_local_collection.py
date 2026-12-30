@@ -1,4 +1,4 @@
-"""Exercise both distribution archives without access to anyone's local artwork."""
+"""Exercise all three archives with temporary, synthetic artwork."""
 
 import hashlib
 import json
@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text().strip()
 ASSET = "Four-Stars-Local.zip"
 BUNDLED = "Four-Stars-Omarchy.zip"
+COMPLETE = "Four-Stars-Dragon-Ball-4K.zip"
 
 
 def digest(path):
@@ -32,16 +33,32 @@ class CollectionTests(unittest.TestCase):
         cls.checkout = Path(workspace.name)
         for name in ("install.sh", "LICENSE", "VERSION", "colors.toml"):
             shutil.copyfile(ROOT / name, cls.checkout / name)
-        for name in ("omarchy", "scripts", "backgrounds", "solar"):
+        for name in ("omarchy", "scripts", "backgrounds", "solar", "collection"):
             shutil.copytree(ROOT / name, cls.checkout / name)
         # Stray local pictures must never be picked up by a wildcard.
         (cls.checkout / "backgrounds/9-personal.jpg").write_bytes(b"personal")
-        subprocess.run(["bash", "scripts/package.sh"], cwd=cls.checkout, check=True,
-                       stdout=subprocess.PIPE, timeout=30)
+        pictures = cls.checkout / "temporary artwork"
+        cls.images = {}
+        catalog = cls.checkout / "collection/JPEG.sha256"
+        for line in catalog.read_text().splitlines():
+            key = line.split("  ")[1]
+            file = pictures / key
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(("fixture " + key).encode())
+            cls.images[key] = digest(file)
+        catalog.write_text("".join(f"{value}  {key}\n" for key, value in cls.images.items()))
+        (pictures / "dragon-ball/backgrounds/27-personal.jpg").write_bytes(b"personal")
+        (pictures / "kame-house/source.png").write_bytes(b"source")
+        (pictures / "install.sh").write_text("exit 99\n")
+        subprocess.run(["bash", "scripts/package.sh", "--dragon-ball", pictures],
+                       cwd=cls.checkout, check=True, stdout=subprocess.PIPE, timeout=30)
         cls.dist = cls.checkout / "dist"
         cls.unpack = cls.checkout / "update"
         with zipfile.ZipFile(cls.dist / ASSET) as archive:
             archive.extractall(cls.unpack)
+        cls.full = cls.checkout / "complete"
+        with zipfile.ZipFile(cls.dist / COMPLETE) as archive:
+            archive.extractall(cls.full)
 
     def setUp(self):
         home = tempfile.TemporaryDirectory(prefix="user home ")
@@ -132,6 +149,95 @@ fi
             self.assertCountEqual([n for n in standard.namelist() if n.endswith(".jpg")],
                                   [str(f.relative_to(ROOT)) for d in ("backgrounds", "solar")
                                    for f in (ROOT / d).glob("*.jpg")])
+
+            with zipfile.ZipFile(self.dist / COMPLETE) as full:
+                self.assertCountEqual(full.namelist(), [*local.namelist(), *self.images,
+                                      "dragon-ball/colors.toml", "ARTWORK.md", "JPEG.sha256"])
+                for key in set(local.namelist()) - {"LOCAL_COLLECTION"}:
+                    self.assertEqual(full.read(key), local.read(key))
+                for key, expected in self.images.items():
+                    self.assertEqual(hashlib.sha256(full.read(key)).hexdigest(), expected)
+
+    def test_full_install_preserves_other_theme_and_installs_five_cycles(self):
+        p = self.profile
+        current = p["OMARCHY"] / "current"
+        current.mkdir(parents=True)
+        (current / "theme.name").write_text("other-theme")
+        (current / "background").symlink_to(self.home / "personal.jpg")
+        old = (current / "background").lstat().st_ino
+        setup = ["bash", self.full / "install.sh"]
+        self.command(*setup, "--dry-run")
+        self.assertFalse(self.updater.exists() or (self.home / "units").exists())
+        self.command(*setup)
+        self.assertEqual(len(list(p["VISIBLE"].glob("*.jpg"))), 13)
+        self.assertEqual(len(list(p["VARIANTS"].glob("*.jpg"))), 12)
+        self.assertEqual(len(list(p["TARGET"].parent.glob("*.jpg"))), 5)
+        self.assertEqual(p["read_state"](p["SOLAR_STATE"])["cycles"], p["CYCLES"])
+        self.assertIn(ASSET, self.command(self.updater, "--source"))
+        self.assertIn("sem problemas", self.command(self.updater, "--doctor"))
+        self.assertEqual(old, (current / "background").lstat().st_ino)
+        self.assertEqual((current / "theme.name").read_text(), "other-theme")
+        self.assertFalse(p["RAIN"].exists() or (self.home / "weather").exists())
+        self.assertIn("0 ficheiros a instalar, 0 a retirar", self.command(*setup, "--dry-run"))
+        self.command(self.updater, "--show-all")
+        self.command(*setup)
+        self.assertEqual(len(list(p["VISIBLE"].glob("*.jpg"))), 25)
+        self.command(self.updater, "--group")
+        self.assertEqual(len(list(p["VISIBLE"].glob("*.jpg"))), 13)
+        self.command(self.updater, "--rain-on")
+        self.assertEqual(len(list(p["VISIBLE"].glob("*.jpg"))), 12)
+        self.command(*setup)
+        self.assertTrue(p["RAIN"].is_file())
+        self.assertEqual((self.home / "weather").read_text(), "call\n")
+
+    def test_static_install_can_add_and_remove_the_solar_service(self):
+        p = self.profile
+        setup = ["bash", self.full / "install.sh"]
+        self.command(*setup, "--base-only")
+        self.assertEqual(len(list(p["VISIBLE"].glob("*.jpg"))), 25)
+        self.assertFalse(p["SOLAR_STATE"].exists() or (self.home / "units").exists())
+        self.command(*setup)
+        self.assertTrue(p["TARGET"].is_file())
+        self.command("bash", self.full / "omarchy/uninstall.sh")
+        self.assertEqual(len(list(p["VISIBLE"].glob("*.jpg"))), 25)
+        self.assertFalse(p["TARGET"].exists() or p["SOLAR_STATE"].exists())
+
+    def test_checkout_installs_only_verified_images_from_the_supplied_zip(self):
+        archive = self.home / "reference.zip"
+        with zipfile.ZipFile(archive, "w") as package:
+            for key in self.images:
+                package.write(self.full / key, key)
+            package.writestr("install.sh", 'touch "$HOME/executed"\nexit 55')
+            package.writestr("omarchy/installer.py", "raise RuntimeError")
+            package.writestr("../escaped.jpg", "invalid")
+        self.command("bash", self.checkout / "install.sh", "--dragon-ball", "--artwork", archive)
+        self.assertFalse((self.home / "executed").exists() or (self.home / "weather").exists())
+        self.assertEqual(digest(self.updater), digest(ROOT / "omarchy/update.py"))
+        self.assertIn("sem problemas", self.command(self.updater, "--doctor"))
+
+    def test_checksum_and_completeness_are_required_before_any_install(self):
+        unpacked = self.home / "files"
+        shutil.copytree(self.full, unpacked)
+        key = next(iter(self.images))
+        (unpacked / key).write_bytes(b"changed")
+        setup = ["bash", unpacked / "install.sh"]
+        self.assertIn("SHA-256", self.command(*setup, fail=True))
+        self.assertIn("SHA-256", self.command("bash", self.checkout / "install.sh", "--dragon-ball",
+                                             "--artwork", unpacked, fail=True))
+        catalog = unpacked / "JPEG.sha256"
+        catalog.write_text("".join(catalog.read_text().splitlines(keepends=True)[1:]))
+        self.assertIn("25 fundos", self.command(*setup, fail=True))
+        self.assertFalse(self.updater.exists() or (self.home / "units").exists())
+
+    def test_full_install_leaves_local_edits_alone(self):
+        setup = ["bash", self.full / "install.sh"]
+        self.command(*setup)
+        modified = next(self.profile["VARIANTS"].glob("*.jpg"))
+        modified.write_bytes(b"my changes")
+        calls = (self.home / "units").read_text()
+        self.assertIn("local diferente", self.command(*setup, fail=True))
+        self.assertEqual(modified.read_bytes(), b"my changes")
+        self.assertEqual((self.home / "units").read_text(), calls)
 
     def test_online_update_uses_only_code_and_preserves_local_choices(self):
         originals = self.existing()
