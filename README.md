@@ -7,7 +7,7 @@ A dark Omarchy theme inspired by Dragon Ball, with amber borders and ivory text 
   <img src="docs/four-stars.gif" alt="Goku faces Shenron above the sea. The Omarchy picker shows night skies and a snowy campfire." width="960">
 </picture>
 
-[Português](docs/pt-PT.md) · [Static cover](docs/goku-shenron.png) · [Landscape preview](docs/selector.png) · [Releases and checksums](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
+[Português](docs/pt-PT.md) · [Screensavers](#screensavers) · [Static cover](docs/goku-shenron.png) · [Landscape preview](docs/selector.png) · [Releases and checksums](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
 
 ## Install
 
@@ -57,6 +57,29 @@ The picker starts with **13 fixed choices and 5 dynamic sets**. Related variants
 Rain is off by default. Enabling it uses `curl` to send coordinates rounded to one decimal place to [Open-Meteo](https://open-meteo.com/) once per UTC day. If the forecast is unavailable, solar mode continues. To set your location for Dragon Ball, use `~/.config/four-stars/location.json` in the format below and run `systemctl --user start four-stars-kame.service`.
 
 Keep personal additions in `~/.config/omarchy/backgrounds/dragon-ball/` with unique names. See [artwork details](collection/ARTWORK.md).
+
+## Screensavers
+
+The Dragon Ball edition includes four silent Quickshell animations. Open **Four Stars Screensavers** in the app launcher or run `four-stars-saver menu`. Choose **Ver** to preview a scene, **Fixar** to keep a favourite or **Rotação automática** to cycle through all four.
+
+| 1 · Four Stars | 2 · Dragon Radar |
+|:---:|:---:|
+| ![An amber sphere made of terminal characters](docs/screensavers/four-stars.jpg) | ![A green sweep tracks seven signals](docs/screensavers/dragon-radar.jpg) |
+| **3 · Kame House** | **4 · Super Saiyan** |
+| ![Moonlight and a warm window reflected in the sea](docs/screensavers/kame-house.jpg) | ![Goku rises as his hair turns gold and rocks float around him](docs/screensavers/super-saiyan.jpg) |
+
+Run `four-stars-saver enable` once to connect **System → Screensaver** and Omarchy's idle launcher to the active Dragon Ball theme. Integration is optional. It adds a marked block to `~/.bash_profile` for the two Bash login commands that Omarchy runs. Other themes keep their own screensaver. Run `four-stars-saver disable` to remove the block. The installer leaves this opt-in to you.
+
+Rotation advances once per launch, after the first frame appears. Each computer remembers its next scene locally. A preview or pinned scene leaves that position unchanged. The Goku transformation repeats every 18 seconds. Move the pointer or press a key to dismiss the overlay.
+
+| Command | Action |
+| --- | --- |
+| `four-stars-saver status` | Check the mode, integration and next scene. |
+| `four-stars-saver preview super-saiyan` | Preview the transformation. |
+| `four-stars-saver select kame-house` | Pin a scene. Other choices are `four-stars`, `dragon-radar` and `super-saiyan`. |
+| `four-stars-saver select auto` | Resume rotation. |
+
+The animations require a Wayland session with Omarchy's Quickshell, `omarchy-shell` and `omarchy-menu-select`. They run offline only while visible. Omarchy controls the idle and lock timers. **Stay Awake** and the screensaver toggle still apply to automatic launches. You can start a scene manually from the menu while the session is unlocked. The screensaver provides no authentication.
 
 ## One lighthouse, five skies
 
@@ -115,4 +138,6 @@ bash scripts/check.sh --dragon-ball /path/to/Four-Stars-Dragon-Ball-4K.zip
 (cd dist && sha256sum --strict --check SHA256SUMS.txt)
 ```
 
-The [MIT license](LICENSE) covers the code, [palette](colors.toml) and [original landscapes](docs/artwork.md). The [Dragon Ball artwork](collection/ARTWORK.md), GIF and cover are excluded. Four Stars is an independent fan project.
+Run `bash scripts/check-screensavers.sh` to test rotation, input and a simulated lock in a private headless Sway session. Add `--installed` to test a copy of the installed renderer. For a scaled display use `SAVER_TEST_MODE=2880x1800 SAVER_TEST_SCALE=2 bash scripts/check-screensavers.sh`. This optional test needs Sway, Quickshell, D-Bus, `jq`, `grim` and `wtype`.
+
+The [MIT license](LICENSE) covers the code, [palette](colors.toml) and [original landscapes](docs/artwork.md). The [Dragon Ball artwork](collection/ARTWORK.md), screensaver illustrations, captures, GIF and cover are excluded. Four Stars is an independent fan project.

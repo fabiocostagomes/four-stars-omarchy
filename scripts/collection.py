@@ -17,7 +17,9 @@ ART = ROOT / "collection"
 RELEASES = "https://github.com/fabiocostagomes/four-stars-omarchy/releases/download"
 PACKAGE = "Four-Stars-Dragon-Ball-4K.zip"
 PROGRAMS = ("LICENSE", "VERSION", "install.sh", "omarchy/uninstall.sh", "omarchy/update.py",
-            "omarchy/installer.py", "omarchy/four-stars-kame.service", "omarchy/four-stars-kame.timer")
+            "omarchy/installer.py", "omarchy/four-stars-kame.service", "omarchy/four-stars-kame.timer",
+            "omarchy/saver.py", "omarchy/four-stars-saver.desktop",
+            "omarchy/screensaver/shell.qml", "omarchy/screensaver/Scenes.js")
 
 
 def copy(path, destination):
@@ -57,7 +59,7 @@ def stage(target, source=None):
         copy(ROOT / name, target / name)
     copy(ROOT / "omarchy/solar.py", target / "omarchy/kame.py")
     if source is None:
-        (target / "LOCAL_COLLECTION").write_text("Update for an existing collection. No artwork is bundled.\n")
+        (target / "LOCAL_COLLECTION").write_text("Update for an existing collection. No wallpapers are bundled.\n")
         return
     (target / "LOCAL_COLLECTION").write_text("Dragon Ball · 25 wallpapers and 5 solar phases.\n")
     copy(ROOT / "colors.toml", target / "dragon-ball/colors.toml")

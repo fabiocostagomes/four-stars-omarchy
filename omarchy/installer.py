@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,12 @@ CYCLES = {
 }
 GROUPED = {2, 21, 22}.union(*CYCLES.values())
 UPDATER = HOME / ".local/bin" / f"{APP}-update"
+SAVER = HOME / ".local/bin/four-stars-saver"
+EXECUTABLES = {UPDATER, SAVER}
+SAVERS = {"omarchy/saver.py": SAVER,
+          "omarchy/screensaver/Scenes.js": DATA / "omarchy/screensaver/Scenes.js",
+          "omarchy/screensaver/shell.qml": DATA / "omarchy/screensaver/shell.qml",
+          "omarchy/four-stars-saver.desktop": HOME / ".local/share/applications/four-stars-saver.desktop"}
 BASE_STATE = DATA / ".theme-installed"
 SOLAR_STATE = DATA / (".kame-installed" if LOCAL else ".solar-installed")
 BACKUP = STATE / "previous.zip"
@@ -101,6 +108,51 @@ def check_path(path):
         raise ValueError(f"Era esperado um ficheiro em {path}")
 
 
+# Omarchy runs its two saver commands through a non-interactive Bash login
+# shell. Limit the override to those calls. No PATH or system files change.
+PROFILE = HOME / ".bash_profile"
+HOOK = b"""
+# >>> Four Stars screensaver >>>
+case ${BASH_EXECUTION_STRING-} in
+  *omarchy-launch-screensaver|*"omarchy-launch-screensaver force")
+    if [[ -x "$HOME/.local/bin/four-stars-saver" && -r "$HOME/.local/state/omarchy/current/theme.name" &&
+          $(<"$HOME/.local/state/omarchy/current/theme.name") == dragon-ball ]]; then
+      hash -p "$HOME/.local/bin/four-stars-saver" omarchy-launch-screensaver
+    fi ;;
+esac
+# <<< Four Stars screensaver <<<
+"""
+
+
+def saver_profile(enable):
+    """Only add/remove this exact block, preserving the rest byte for byte."""
+    check_path(PROFILE)
+    if not PROFILE.exists():
+        if not enable:
+            return {}
+        if any((HOME / name).exists() for name in (".bash_login", ".profile")):
+            raise ValueError("A criação de ~/.bash_profile ocultaria o teu perfil de início de sessão.")
+    else:
+        info = PROFILE.stat()
+        if info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise ValueError("O perfil de início de sessão não é um ficheiro pessoal independente.")
+    raw = PROFILE.read_bytes() if PROFILE.exists() else b""
+    clean = raw.replace(HOOK, b"", 1)
+    if b"Four Stars screensaver" in clean:
+        raise ValueError("Há um bloco Four Stars duplicado ou modificado em ~/.bash_profile.")
+    if enable == (clean != raw):
+        return {}
+    wanted = raw + HOOK if enable else clean
+    subprocess.run(["/usr/bin/bash", "--noprofile", "--norc", "-n"], env={}, input=wanted, check=True)
+    return {PROFILE: wanted}
+
+
+def install_mode(path):
+    if path == PROFILE:
+        return (path.stat().st_mode & 0o777) if path.exists() else 0o600
+    return 0o755 if path in EXECUTABLES else 0o644
+
+
 def destinations(marker, names, hidden=()):
     """Only these destinations may be written or pruned, even from a saved manifest."""
     if marker == SOLAR_STATE:
@@ -108,6 +160,9 @@ def destinations(marker, names, hidden=()):
             raise ValueError("O registo do complemento solar está incompleto.")
         return SOLAR
     files = BASE.copy()
+    # Older backups have none of the four entries. Accept only a complete set.
+    if LOCAL and SAVERS.keys() & set(names):
+        files.update(SAVERS)
     numbers = set()
     for name in names:
         if name in files:
@@ -122,7 +177,7 @@ def destinations(marker, names, hidden=()):
         if name in hidden and (not LOCAL or number not in GROUPED):
             raise ValueError(f"Variante desconhecida em {name}")
         files[name] = (VARIANTS if name in hidden else VISIBLE) / Path(name).name
-    if not set(hidden) <= set(names) - BASE.keys():
+    if not set(hidden) <= set(names) - BASE.keys() - SAVERS.keys():
         raise ValueError("Lista de variantes inválida.")
     if not numbers or set(names) != files.keys():
         raise ValueError("Faltam fundos ou ficheiros do tema.")
@@ -186,6 +241,9 @@ def read_state(marker, raw=None):
                                                for h in hashes.values()):
         raise ValueError(f"Registo de integridade inválido em {marker.name}")
     paths(marker, state)
+    if (LOCAL and marker == BASE_STATE and version(state["version"]) >= (1, 4, 0)
+            and not SAVERS.keys() <= hashes.keys()):
+        raise ValueError("O registo dos protetores de ecrã está incompleto.")
     if "cycles" in state and (not LOCAL or marker != SOLAR_STATE or state["cycles"] != CYCLES):
         raise ValueError("Registo de conjuntos dinâmicos inválido.")
     return state
@@ -202,8 +260,10 @@ def inspect_files(marker):
                 issues.append(f"Conteúdo modificado em {path}")
         except (OSError, ValueError) as error:
             issues.append(str(error))
-    if marker == BASE_STATE and not os.access(UPDATER, os.X_OK):
-        issues.append("Falta a permissão de execução do atualizador.")
+    if marker == BASE_STATE:
+        for path in EXECUTABLES.intersection(paths(marker, state).values()):
+            if not os.access(path, os.X_OK):
+                issues.append(f"Falta a permissão de execução de {path.name}.")
     if marker == SOLAR_STATE:
         for target, choices in outputs(state).items():
             check_path(target)
@@ -245,10 +305,13 @@ def package(marker, release, images=None):
         # archive-supplied replacements for local files, even in a custom ZIP.
         state = dict(previous, version=release, files=previous["files"].copy())
         names = [k for k in state["files"] if k.startswith("omarchy/")]
+        if marker == BASE_STATE:
+            names.extend(k for k in SAVERS if k not in names)
     else:
         names = list(SOLAR if marker == SOLAR_STATE else BASE)
         if marker == BASE_STATE:
             if COMPLETE:
+                names.extend(SAVERS)
                 names.extend(k for k in images if k.startswith(PREFIX + "backgrounds/"))
             else:
                 names.extend(str(p.relative_to(ROOT)) for p in sorted((ROOT / "backgrounds").glob("*.jpg")))
@@ -290,7 +353,7 @@ def plan(marker, wanted, source, rollback=False):
     for name, dest in files.items():
         check_path(dest)
         current = digest(dest) if dest.exists() else None
-        if current == hashes.get(name) and (dest != UPDATER or os.access(dest, os.X_OK)):
+        if current == hashes.get(name) and (dest not in EXECUTABLES or os.access(dest, os.X_OK)):
             continue
         if current is not None and current not in (old.get(name), hashes.get(name)):
             raise ValueError(f"Ficheiro local diferente em {dest}. Guarda as tuas alterações antes de atualizar.")
@@ -382,6 +445,9 @@ def restore_plan(archive):
     elif state.get("grouped"):
         state = layout(state, True, RAIN.is_file())
     changes = plan(BASE_STATE, state, source, rollback=True)
+    if (SAVER in changes and changes[SAVER] is None and PROFILE.is_file()
+            and not PROFILE.is_symlink() and HOOK in PROFILE.read_bytes()):
+        changes.update(saver_profile(False))
     solar = None
     if SOLAR_STATE.name in archive.namelist() and SOLAR_STATE.is_file():
         solar = read_state(SOLAR_STATE, archive.read(SOLAR_STATE.name))
@@ -487,8 +553,7 @@ def apply(changes, refresh, new_install, markers, stage, rollback, base, targets
             if refresh:
                 SCHEDULE.unlink(missing_ok=True)
             for path in ordered:
-                mode = 0o755 if path == UPDATER else 0o644
-                write(path, changes[path], mode)
+                write(path, changes[path], install_mode(path))
         if refresh:
             systemctl("daemon-reload")
             if running or new_install or any(not p.exists() for p in targets):
@@ -646,6 +711,8 @@ def doctor():
     base = inspect(BASE_STATE, "Four Stars")
     count = sum(name.startswith(PREFIX + "backgrounds/") for name in base["files"])
     print(f"Fundos fixos · {count} · variantes agrupadas · {len(base.get('hidden', []))}")
+    if LOCAL and "omarchy/saver.py" in base["files"]:
+        print("Protetores de ecrã · 4 · four-stars-saver menu")
     current = OMARCHY / "current"
     if active_theme():
         if not (current / "background").is_file():
@@ -785,6 +852,7 @@ def main():
     mode.add_argument("--base-only", action="store_true",
                       help=argparse.SUPPRESS if CODE_ONLY else "Instalar só os fundos fixos e o atualizador.")
     if LOCAL:
+        mode.add_argument("--saver", choices=("on", "off"), help=argparse.SUPPRESS)
         mode.add_argument("--show-all", action="store_true", help="Mostrar também todas as variantes fixas.")
         mode.add_argument("--group", action="store_true", help="Agrupar as variantes dos fundos dinâmicos.")
         mode.add_argument("--rain-on", action="store_true", help="Ativar a previsão diária do Open-Meteo.")
@@ -812,6 +880,17 @@ def main():
             lock = stack.enter_context(path.open("a"))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=STATE, prefix=".install-")))
+        if getattr(args, "saver", None):
+            enable = args.saver == "on"
+            if enable and (not os.access(SAVER, os.X_OK) or not shutil.which("qs")):
+                raise ValueError("Instala a edição Dragon Ball e o Quickshell antes de ativar os protetores.")
+            changes = saver_profile(enable)
+            if not args.dry_run:
+                for path, content in changes.items():
+                    write(path, content, install_mode(path))
+            print("Protetores Four Stars ·", "ativados" if enable else "desativados",
+                  "· simulação" if args.dry_run else "")
+            return
         if args.remove_addon:
             return remove_addon(stage)
         if args.rollback:

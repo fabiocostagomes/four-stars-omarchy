@@ -136,12 +136,149 @@ fi
         (current / "background").symlink_to(files[stills[1]])
         return [files[k] for k in stills.values()] + [f for f in p["SOLAR"].values() if f.suffix == ".jpg"]
 
+    def saver_install(self):
+        """Match an older installation, with no access to a real shell or compositor."""
+        self.existing()
+        for name, command in {
+            "omarchy-shell": 'test "$*" = "lock isLocked" || exit 2\necho "${LOCKED:-false}"',
+            "omarchy-menu-select": 'printf "%s\\n" "$PICK"',
+            "notify-send": "exit 0",
+            "omarchy-launch-screensaver": 'echo "stock $*"',
+            "qs": ('test "$1" = --no-duplicate && test "$2" = --path && test -s "$3" || exit 3\n'
+                   'echo "$FOUR_STARS_SCENE/$FOUR_STARS_NEXT"'),
+        }.items():
+            stub = self.home / name
+            stub.write_text("#!/bin/bash\n" + command + "\n")
+            stub.chmod(0o755)
+        self.command("bash", self.unpack / "install.sh")
+        self.saver = self.profile["SAVER"]
+        self.next_scene = self.profile["STATE"] / "screensaver.next"
+        self.assertTrue(os.access(self.saver, os.X_OK))
+
+    def test_saver_integration_opt_in_and_rollback(self):
+        login = self.home / ".bash_profile"
+        before = b'# My profile\nexport PATH="$HOME:$PATH"'
+        login.write_bytes(before)
+        login.chmod(0o600)
+        self.saver_install()
+        self.assertEqual(login.read_bytes(), before)
+        self.command(self.saver, "enable")
+        first = login.read_bytes()
+        self.command(self.saver, "enable")
+        self.assertEqual(login.read_bytes(), first)
+        self.assertEqual(login.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.command("bash", "-lc", "type -p omarchy-launch-screensaver").strip(), str(self.saver))
+        idle = '[[ $(omarchy-shell lock isLocked 2>/dev/null) == "true" ]] || omarchy-launch-screensaver'
+        self.assertEqual(self.command("bash", "-lc", idle).strip(), "0/dragon-radar")
+        self.assertEqual(self.command("bash", "-lc", "omarchy-launch-screensaver force").strip(), "0/dragon-radar")
+        self.assertEqual(self.command("bash", "-lc", "omarchy-launch-screensaver --help").strip(), "stock --help")
+        theme = self.profile["OMARCHY"] / "current/theme.name"
+        theme.write_text("other-theme")
+        self.assertEqual(self.command("bash", "-lc", "omarchy-launch-screensaver force").strip(), "stock force")
+        theme.write_text("dragon-ball")
+        self.command(self.saver, "disable")
+        self.assertEqual(login.read_bytes(), before)
+        self.command(self.saver, "enable")
+        extra = b"\n# Added after enabling\n"
+        login.write_bytes(login.read_bytes() + extra)
+        self.command("python3", "-I", self.profile["DATA"] / "omarchy/installer.py", "--rollback", "--dry-run")
+        self.assertEqual(login.read_bytes(), first + extra)
+        self.command(self.updater, "--rollback")
+        self.assertEqual(login.read_bytes(), before + extra)
+        self.assertEqual(login.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(any(p.exists() for p in self.profile["SAVERS"].values()))
+
+    def test_saver_preferences_rotation_and_preview(self):
+        self.saver_install()
+        # Quickshell writes the returned cursor only on first paint.
+        for i, name in enumerate(("dragon-radar", "kame-house", "super-saiyan", "four-stars")):
+            self.assertEqual(self.command(self.saver, "force").strip(), f"{i}/{name}")
+            self.next_scene.write_text(name + "\n")
+        self.next_scene.write_text("kame-house\n")
+        self.assertEqual(self.command(self.saver, "preview", "super-saiyan").strip(), "3/")
+        self.command(self.saver, "select", "dragon-radar")
+        self.assertEqual(self.command(self.saver).strip(), "1/")
+        self.assertEqual(self.command(self.saver, "force").strip(), "1/")
+        self.command("bash", self.unpack / "install.sh")
+        self.assertIn("Dragon Radar", self.command(self.saver, "status"))
+        self.env["PICK"] = "Ver · Four Stars"
+        self.assertEqual(self.command(self.saver, "menu").strip(), "0/")
+        self.env["PICK"] = "Fixar · Son Goku · Super Guerreiro"
+        self.command(self.saver, "menu")
+        self.assertEqual(self.command(self.saver).strip(), "3/")
+        self.command(self.saver, "select", "auto")
+        self.assertEqual(self.next_scene.read_text(), "kame-house\n")
+        self.assertEqual(self.command(self.saver).strip(), "2/super-saiyan")
+        self.next_scene.write_text("invalid")
+        self.assertEqual(self.command(self.saver).strip(), "0/dragon-radar")
+        self.command(self.saver, "select", "../invalid", fail=True)
+
+    def test_saver_respects_toggles_locks_and_unavailable_resources(self):
+        self.saver_install()
+        omarchy = self.profile["OMARCHY"]
+        for flag in ("toggles/screensaver-off", "indicators/stay-awake"):
+            toggle = omarchy / flag
+            toggle.parent.mkdir(exist_ok=True)
+            toggle.touch()
+            self.assertEqual(self.command(self.saver), "")
+            self.assertEqual(self.command(self.saver, "force").strip(), "0/dragon-radar")
+            self.assertTrue(toggle.exists())
+            toggle.unlink()
+        for value in ("true", "unexpected"):
+            self.env["LOCKED"] = value
+            for args in ((), ("force",), ("preview", "four-stars")):
+                self.assertEqual(self.command(self.saver, *args), "")
+        self.assertFalse(self.next_scene.exists())
+        self.env["LOCKED"] = "false"
+        (self.profile["DATA"] / "omarchy/screensaver/Scenes.js").unlink()
+        self.assertEqual(self.command(self.saver, "force").strip(), "stock force")
+        self.command(self.saver, "preview", "four-stars", fail=True)
+        self.assertIn("Scenes.js", self.command(self.updater, "--doctor", fail=True))
+
+    def test_saver_rejects_profile_conflicts_and_redirects(self):
+        self.saver_install()
+        login = self.home / ".bash_profile"
+        other = self.home / ".profile"
+        other.write_text("# keep")
+        self.command(self.saver, "enable", fail=True)
+        self.assertFalse(login.exists())
+        login.symlink_to(other)
+        self.command(self.saver, "enable", fail=True)
+        self.assertEqual(other.read_text(), "# keep")
+        login.unlink()
+        login.write_text("# >>> Four Stars screensaver >>>\n# edited")
+        for operation in ("enable", "disable"):
+            self.command(self.saver, operation, fail=True)
+            self.assertTrue(login.read_text().endswith("# edited"))
+        self.next_scene.symlink_to(other)
+        self.command(self.saver, "force", fail=True)
+        self.assertEqual(other.read_text(), "# keep")
+
+    def test_saver_package_conflicts_and_partial_manifest(self):
+        self.existing()
+        p = self.profile
+        saver = p["SAVER"]
+        saver.write_text("personal")
+        self.assertIn("local diferente", self.command("bash", self.unpack / "install.sh", fail=True))
+        self.assertEqual(saver.read_text(), "personal")
+        saver.unlink()
+        self.command("bash", self.unpack / "install.sh")
+        marker = p["BASE_STATE"]
+        saved = json.loads(marker.read_text())
+        for name in p["SAVERS"]:
+            del saved["files"][name]
+            marker.write_text(json.dumps(saved))
+            self.command(self.updater, "--doctor", fail=True)
+            self.command("bash", self.unpack / "install.sh", fail=True)
+
     def test_archive_allowlists(self):
         with zipfile.ZipFile(self.dist / ASSET) as local, zipfile.ZipFile(self.dist / BUNDLED) as standard:
             self.assertCountEqual(local.namelist(), [
                 "install.sh", "LICENSE", "VERSION", "LOCAL_COLLECTION", "omarchy/installer.py",
                 "omarchy/update.py", "omarchy/kame.py", "omarchy/uninstall.sh",
-                "omarchy/four-stars-kame.timer", "omarchy/four-stars-kame.service"])
+                "omarchy/four-stars-kame.timer", "omarchy/four-stars-kame.service",
+                "omarchy/saver.py", "omarchy/four-stars-saver.desktop",
+                "omarchy/screensaver/shell.qml", "omarchy/screensaver/Scenes.js"])
             self.assertEqual(local.read("omarchy/kame.py"), standard.read("omarchy/solar.py"))
             for name in ("omarchy/installer.py", "omarchy/update.py", "VERSION"):
                 self.assertEqual(local.read(name), standard.read(name))

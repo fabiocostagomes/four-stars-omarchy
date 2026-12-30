@@ -7,7 +7,7 @@ Um tema escuro inspirado em Dragon Ball, com contornos de janela em âmbar e tex
   <img src="four-stars.gif" alt="Goku vê Shenron sobre o mar. O seletor do Omarchy mostra céus noturnos e uma fogueira na neve." width="960">
 </picture>
 
-[English](../README.md) · [Capa estática](goku-shenron.png) · [Seletor de paisagens](selector.png) · [Versões e somas de verificação](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
+[English](../README.md) · [Protetores de ecrã](#protetores-de-ecrã) · [Capa estática](goku-shenron.png) · [Seletor de paisagens](selector.png) · [Versões e somas de verificação](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
 
 ## Instalar
 
@@ -57,6 +57,29 @@ O seletor começa com **13 fundos fixos e 5 conjuntos dinâmicos**. As variantes
 A chuva vem desativada. Se a ativares, o serviço usa `curl` para enviar coordenadas arredondadas a uma casa decimal ao [Open-Meteo](https://open-meteo.com/) uma vez por dia UTC. Se faltar a previsão, o fundo segue o ciclo solar. Para definires a localização da edição Dragon Ball, guarda as coordenadas em `~/.config/four-stars/location.json` no formato descrito abaixo e executa `systemctl --user start four-stars-kame.service`.
 
 Podes acrescentar fundos com nomes próprios em `~/.config/omarchy/backgrounds/dragon-ball/`. Consulta as [notas sobre a coleção](../collection/ARTWORK.md).
+
+## Protetores de ecrã
+
+A edição Dragon Ball inclui quatro animações silenciosas em Quickshell. Procura **Four Stars** no lançador de aplicações ou executa `four-stars-saver menu`. Escolhe **Ver** para experimentar, **Fixar** para manter um favorito ou **Rotação automática** para alternar entre os quatro.
+
+| 1 · Four Stars | 2 · Dragon Radar |
+|:---:|:---:|
+| ![Esfera âmbar formada por caracteres de terminal](screensavers/four-stars.jpg) | ![O feixe verde do radar deteta sete sinais](screensavers/dragon-radar.jpg) |
+| **3 · Kame House** | **4 · Super Guerreiro** |
+| ![O luar e a luz da janela refletem-se no mar](screensavers/kame-house.jpg) | ![O cabelo de Son Goku fica dourado e as rochas levitam](screensavers/super-saiyan.jpg) |
+
+Para ligar as animações à opção **Sistema → Screensaver** e ao arranque por inatividade do Omarchy, executa `four-stars-saver enable` uma vez. Esta integração é opcional. Acrescenta um bloco identificado ao `~/.bash_profile` para os dois comandos de arranque que o Omarchy executa com Bash. Só tem efeito quando o tema Dragon Ball está ativo. Para remover o bloco, usa `four-stars-saver disable`.
+
+A rotação avança uma posição por arranque, depois de aparecer o primeiro fotograma. Cada computador guarda a sua posição. Podes ver uma pré-visualização ou fixar uma animação sem perder a vez da seguinte. A transformação do Son Goku repete-se a cada 18 segundos. Para sair, move o rato ou prime uma tecla.
+
+| Comando | Resultado |
+| --- | --- |
+| `four-stars-saver status` | Mostra o modo, o estado da integração e o próximo protetor. |
+| `four-stars-saver preview super-saiyan` | Mostra a transformação. |
+| `four-stars-saver select kame-house` | Fixa a Kame House. Também podes usar `four-stars`, `dragon-radar` ou `super-saiyan`. |
+| `four-stars-saver select auto` | Retoma a rotação. |
+
+As animações usam a sessão Wayland, o Quickshell, o `omarchy-shell` e o `omarchy-menu-select` do Omarchy. Funcionam sem rede e só correm durante a apresentação. O Omarchy continua a gerir os tempos de inatividade e o bloqueio. Se tiveres o protetor automático desligado ou a opção **Manter acordado** ativa, podes iniciar uma animação pelo menu com a sessão desbloqueada. O protetor de ecrã não substitui o bloqueio.
 
 ## Escolher uma paisagem
 
@@ -114,4 +137,6 @@ bash scripts/check.sh --dragon-ball /caminho/Four-Stars-Dragon-Ball-4K.zip
 (cd dist && sha256sum --strict --check SHA256SUMS.txt)
 ```
 
-A [licença MIT](../LICENSE) abrange o código, a [paleta](../colors.toml) e as [paisagens originais](artwork.md). As [ilustrações de Dragon Ball](../collection/ARTWORK.md), o GIF e a capa ficam de fora desta licença. O Four Stars é um projeto independente de fãs.
+Para testar a rotação, a saída por teclado e rato e o bloqueio simulado numa sessão isolada do Sway, executa `bash scripts/check-screensavers.sh`. Acrescenta `--installed` para testar uma cópia da instalação local. Para testar o modo Retina, usa `SAVER_TEST_MODE=2880x1800 SAVER_TEST_SCALE=2 bash scripts/check-screensavers.sh`. Este teste opcional usa Sway, Quickshell, D-Bus, `jq`, `grim` e `wtype`.
+
+A [licença MIT](../LICENSE) abrange o código, a [paleta](../colors.toml) e as [paisagens originais](artwork.md). As [ilustrações de Dragon Ball](../collection/ARTWORK.md), os desenhos e capturas dos protetores de ecrã, o GIF e a capa ficam de fora desta licença. O Four Stars é um projeto independente de fãs.

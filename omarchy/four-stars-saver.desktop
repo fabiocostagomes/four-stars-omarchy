@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Four Stars Screensavers
+Name[pt]=Four Stars · Protetores de ecrã
+Name[pt_PT]=Four Stars · Protetores de ecrã
+Comment=Choose, preview or rotate the Dragon Ball screensavers
+Comment[pt]=Escolher, ver ou alternar os protetores de ecrã do Dragon Ball
+Exec=four-stars-saver menu
+Icon=preferences-desktop-screensaver
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=Dragon Ball;Goku;Four Stars;Screensaver;Protetor;Radar;Kame House;
