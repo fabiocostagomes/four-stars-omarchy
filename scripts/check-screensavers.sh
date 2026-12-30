@@ -19,6 +19,14 @@ done
 
 mode=${SAVER_TEST_MODE:-1280x720}
 scale=${SAVER_TEST_SCALE:-1}
+power=${SAVER_TEST_POWER:-auto}
+renderer=${SAVER_TEST_RENDERER:-pixman}
+case "$renderer" in
+  pixman) backend=software ;;
+  gles2) backend=opengl ;;
+  *) echo "Invalid test renderer" >&2; exit 2 ;;
+esac
+[[ $power =~ ^(auto|eco|normal)$ ]] || { echo "Invalid test policy" >&2; exit 2; }
 [[ $scale =~ ^[1-3](\.[0-9]+)?$ ]] || { echo "Invalid scale" >&2; exit 2; }
 [[ $mode =~ ^[0-9]+x[0-9]+$ ]] || { echo "Expected WIDTHxHEIGHT" >&2; exit 2; }
 runtime=$(mktemp -d /tmp/qs-XXXXXXXX)
@@ -44,7 +52,7 @@ bin="$HOME/.local/bin"
 copy="$HOME/.local/share/four-stars/omarchy"
 mkdir -p "$bin" "$copy/screensaver" "$HOME/.local/state/omarchy/current"
 install -m 755 "$saver" "$bin/four-stars-saver"
-cp "$data/installer.py" "$copy/"
+cp "$data"/{installer.py,monitor.py} "$copy/"
 cp "$data"/screensaver/{Scenes.js,shell.qml} "$copy/screensaver/"
 printf 'dragon-ball\n' > "$HOME/.local/state/omarchy/current/theme.name"
 printf 'export PATH="$HOME/.local/bin:$PATH"\n' > "$HOME/.bash_profile"
@@ -53,8 +61,9 @@ chmod 755 "$bin/omarchy-shell"
 
 printf 'output * mode %s\noutput * scale %s\nxwayland disable\n' "$mode" "$scale" > "$runtime/sway.conf"
 env -i HOME="$HOME" PATH="$PATH" XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" \
-  XDG_CURRENT_DESKTOP=sway WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
-  WLR_RENDERER=pixman sway -c "$runtime/sway.conf" >"$runtime/sway.log" 2>&1 &
+  XDG_CURRENT_DESKTOP=sway QT_NO_XDG_DESKTOP_PORTAL=1 WLR_BACKENDS=headless \
+  WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
+  WLR_RENDERER="$renderer" sway -c "$runtime/sway.conf" >"$runtime/sway.log" 2>&1 &
 sway_pid=$!
 deadline=$((SECONDS + 8))
 while (( SECONDS < deadline )); do
@@ -76,13 +85,14 @@ timeout 1s swaymsg -s "$SWAYSOCK" -t get_outputs >/dev/null
 
 env -i HOME="$HOME" PATH="$bin:$PATH" LANG=C.UTF-8 XDG_RUNTIME_DIR="$runtime" \
   XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland \
-  QT_NO_XDG_DESKTOP_PORTAL=1 QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software \
+  QT_NO_XDG_DESKTOP_PORTAL=1 QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND="$backend" SAVER_TEST_POWER="$power" \
   WAYLAND_DISPLAY="$WAYLAND_DISPLAY" SWAYSOCK="$SWAYSOCK" \
   dbus-run-session -- bash -euo pipefail 2>"$runtime/session.log" <<'SESSION'
 cd "$XDG_RUNTIME_DIR"
 trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi' EXIT
 cp "$HOME/.bash_profile" original
 four-stars-saver enable
+four-stars-saver power "$SAVER_TEST_POWER"
 [[ $(bash -lc 'type -p omarchy-launch-screensaver') == "$HOME/.local/bin/four-stars-saver" ]]
 pointer="$HOME/.local/state/four-stars/screensaver.next"
 n=0
@@ -140,6 +150,13 @@ PY
   rm -f "$HOME/locked"
   echo "Scene $n animated and dismissed · next $next"
 done
+four-stars-saver performance | tee performance.log
+[[ $(grep -c ' · GPU ' performance.log) == 4 ]]
+if [[ $SAVER_TEST_POWER != auto ]]; then
+  label=normal
+  if [[ $SAVER_TEST_POWER == eco ]]; then label=económico; fi
+  [[ $(grep -c " · $label · " performance.log) == 4 ]]
+fi
 four-stars-saver disable
 cmp original "$HOME/.bash_profile"
 SESSION

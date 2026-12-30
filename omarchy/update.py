@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,16 +34,39 @@ def version(value):
     return tuple(map(int, value.split(".")))
 
 
-def github(*args):
-    return subprocess.run(["gh", *args], stdout=subprocess.PIPE, text=True,
-                          check=True, timeout=180, env=dict(os.environ, GH_PROMPT_DISABLED="1")).stdout
+def fetch(url, destination=None):
+    """Fetch a public release without reading curl configuration or GitHub credentials."""
+    archive = destination is not None
+    limit = (64 if archive else 1) * 1024 * 1024
+    command = ["curl", "--disable", "--silent", "--show-error", "--fail", "--location",
+               "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "10",
+               "--max-time", "180" if archive else "30", "--max-filesize", str(limit),
+               "--user-agent", "four-stars-omarchy-updater"]
+    if archive:
+        command.extend(["--output", str(destination)])
+    else:
+        command.extend(["--header", "Accept: application/vnd.github+json"])
+    try:
+        return subprocess.run([*command, url], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=190 if archive else 35, check=True).stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError("Não foi possível contactar o GitHub com curl. "
+                         "Tenta mais tarde ou usa --offline ZIP SHA256.") from error
 
 
-def asset_checksum(release):
-    asset = next((a for a in release["assets"] if a["name"] == ASSET), None)
-    if not asset or not re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""):
-        raise ValueError(f"Não foi encontrado {ASSET} com SHA-256 válido.")
-    return asset["digest"].removeprefix("sha256:")
+def latest():
+    release = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest"))
+    if (not isinstance(release, dict) or release.get("draft") is not False
+            or release.get("prerelease") is not False or not isinstance(release.get("tag_name"), str)
+            or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release["tag_name"])):
+        raise ValueError("A publicação não é uma versão estável.")
+    assets = release.get("assets")
+    matches = ([a.get("digest") for a in assets if isinstance(a, dict) and a.get("name") == ASSET]
+               if isinstance(assets, list) else [])
+    if (len(matches) != 1 or not isinstance(matches[0], str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", matches[0])):
+        raise ValueError(f"Não foi encontrado {ASSET} com SHA-256 válido e único.")
+    return release["tag_name"], matches[0].removeprefix("sha256:")
 
 
 def upgrade(package, checksum, destination, current, tag=None):
@@ -76,11 +98,12 @@ def main():
     mode.add_argument("--source", action="store_true", help="Mostrar o repositório e o pacote usados nas atualizações.")
     operations = [
         ("--doctor", "Verificar os ficheiros e o temporizador sem os alterar."),
-        ("--performance", "Consultar tempos, memória e espaço local."),
+        ("--performance", "Consultar CPU, memória, GPU dos protetores e espaço local."),
         ("--rollback", "Repor a versão local anterior sem rede."),
     ]
     if LOCAL:
         operations.extend([
+            ("--compatibility", "Verificar a integração dos protetores com o Omarchy."),
             ("--group", "Agrupar variantes dos fundos mantendo a seleção."),
             ("--show-all", "Mostrar todas as variantes fixas."),
             ("--rain-on", "Ativar a consulta diária ao Open-Meteo com coordenadas arredondadas."),
@@ -89,7 +112,7 @@ def main():
     for action, description in operations:
         mode.add_argument(action, dest="operation", action="store_const", const=action, help=description)
     mode.add_argument("--offline", nargs=2, metavar=("ZIP", "SHA256"),
-                      help="Instalar um pacote local verificado, sem usar o GitHub CLI.")
+                      help="Instalar um pacote local verificado, sem rede.")
     args = parser.parse_args()
     if args.source:
         print(f"https://github.com/{REPO} · {ASSET}")
@@ -110,23 +133,17 @@ def main():
             path, checksum = args.offline
             upgrade(Path(path), checksum, Path(work), current)
         return
-    if not shutil.which("gh"):
-        sys.exit("Para atualizar online, usa o GitHub CLI autenticado. Em alternativa, extrai o ZIP e executa bash install.sh.")
-    release = json.loads(github("api", "--hostname", "github.com", f"repos/{REPO}/releases/latest"))
-    tag = release["tag_name"]
+    tag, checksum = latest()
     newest = tag.removeprefix("v")
-    if not tag.startswith("v") or release["draft"] or release["prerelease"]:
-        raise ValueError("A publicação não é uma versão estável.")
-    checksum = asset_checksum(release)
     if version(newest) <= version(current):
         print(f"Four Stars {current} já está atualizado.")
         return
     print(f"Four Stars {current} → {newest}", flush=True)
     if not args.check:
         with tempfile.TemporaryDirectory(prefix="four-stars-") as work:
-            github("release", "download", tag, "--repo", f"github.com/{REPO}",
-                   "--pattern", ASSET, "--dir", work)
-            upgrade(Path(work) / ASSET, checksum, Path(work), current, tag)
+            package = Path(work) / ASSET
+            fetch(f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}", package)
+            upgrade(package, checksum, Path(work) / "unpacked", current, tag)
 
 
 if __name__ == "__main__":

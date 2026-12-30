@@ -80,21 +80,8 @@ case "$2" in
   show) echo '12:34 UTC' ;;
 esac
 """,
-            "curl": """#!/bin/bash
-echo call >> "$HOME/weather"
-exit 28
-""",
-            "gh": """#!/bin/bash
-set -eu
-echo "$*" >> "$HOME/requests"
-if [[ $1 == api ]]; then
-  [[ $4 == repos/fabiocostagomes/four-stars-omarchy/releases/latest ]]
-  cat "$HOME/release"
-else
-  [[ $5 == github.com/fabiocostagomes/four-stars-omarchy && $7 == Four-Stars-Local.zip ]]
-  cp "$HOME/$7" "$9/$7"
-fi
-""",
+            "curl": (ROOT / "tests/curl.sh").read_text(),
+            "gh": "#!/bin/bash\nexit 88\n",
         }.items():
             (self.home / name).write_text(text)
             (self.home / name).chmod(0o755)
@@ -188,6 +175,72 @@ fi
         self.assertEqual(login.stat().st_mode & 0o777, 0o600)
         self.assertFalse(any(p.exists() for p in self.profile["SAVERS"].values()))
 
+    def test_post_update_warns_only_on_broken_integration(self):
+        login = self.home / ".bash_profile"
+        login.write_text('export PATH="$HOME:$PATH"\n')
+        self.saver_install()
+        hook = self.profile["POST_UPDATE"]
+        self.assertTrue(os.access(hook, os.X_OK))
+        self.assertIn("inativa", self.command(hook))
+        self.command(self.saver, "enable")
+        root = self.home / "omarchy"
+        self.env["OMARCHY_PATH"] = str(root)
+        for path, body in {
+            "shell/plugins/services/idle/Service.qml": '["bash","-lc", command]\n"omarchy-launch-screensaver"',
+            "shell/Commons/Util.qml": '["bash", "-lc", command]',
+            "default/omarchy/omarchy-menu.jsonc": '{"action": "omarchy-launch-screensaver force"}',
+        }.items():
+            file = root / path
+            file.parent.mkdir(parents=True)
+            file.write_text(body)
+        for name in ("toggles/screensaver-off", "indicators/stay-awake"):
+            flag = self.profile["OMARCHY"] / name
+            flag.parent.mkdir(exist_ok=True)
+            flag.touch()
+        self.assertIn("reconhecidos", self.command(hook))
+        self.assertIn("reconhecidos", self.command(self.updater, "--compatibility"))
+        self.assertFalse(self.next_scene.exists())
+        self.assertFalse((self.home / "requests").exists())
+        file.write_text('{"action":"new-saver"}')
+        before = login.read_bytes()
+        self.assertIn("omarchy-menu.jsonc", self.command(self.updater, "--compatibility", fail=True))
+        self.assertIn("--doctor", self.command(hook))
+        self.assertEqual(login.read_bytes(), before)
+        file.write_text(body)
+        login.write_bytes(b"")
+        self.assertIn("bash_profile", self.command(self.updater, "--doctor", fail=True))
+        self.assertEqual(login.read_bytes(), b"")
+        self.command(self.saver, "disable")
+        self.assertIn("inativa", self.command(hook))
+        self.assertTrue(flag.exists())
+
+    def test_post_update_conflict_and_140_migration(self):
+        self.existing()
+        p = self.profile
+        hook = p["POST_UPDATE"]
+        hook.parent.mkdir(parents=True)
+        hook.write_bytes(b"personal")
+        self.assertIn("local diferente", self.command("bash", self.unpack / "install.sh", fail=True))
+        self.assertEqual(hook.read_bytes(), b"personal")
+        hook.unlink()
+        self.command("bash", self.unpack / "install.sh")
+        # Simulate the complete v1.4.0 manifest without the v1.4.1 files.
+        for marker in (p["BASE_STATE"], p["SOLAR_STATE"]):
+            state = json.loads(marker.read_text())
+            state["version"] = "1.4.0"
+            if marker == p["BASE_STATE"]:
+                for key, path in p["INTEGRATION"].items():
+                    del state["files"][key]
+                    path.unlink()
+            marker.write_text(json.dumps(state))
+        p["PROFILE"].write_bytes(p["HOOK"])
+        self.command("bash", self.unpack / "install.sh")
+        self.assertTrue(hook.exists() and p["ENABLED"].exists())
+        self.command(self.updater, "--rollback")
+        self.assertFalse(hook.exists() or p["ENABLED"].exists())
+        self.assertEqual(p["PROFILE"].read_bytes(), p["HOOK"])
+        self.assertTrue(p["SAVER"].exists())
+
     def test_saver_preferences_rotation_and_preview(self):
         self.saver_install()
         # Quickshell writes the returned cursor only on first paint.
@@ -212,6 +265,34 @@ fi
         self.next_scene.write_text("invalid")
         self.assertEqual(self.command(self.saver).strip(), "0/dragon-radar")
         self.command(self.saver, "select", "../invalid", fail=True)
+
+    def test_saver_energy_and_local_report_preserve_rotation(self):
+        self.saver_install()
+        self.next_scene.write_text("kame-house\n")
+        policy = self.home / ".config/four-stars/screensaver.power"
+        self.assertIn("Automático", self.command(self.saver, "status"))
+        self.assertFalse(policy.exists())
+        self.command(self.saver, "power", "eco")
+        self.assertEqual(policy.read_text(), "eco\n")
+        self.assertIn("Económico", self.command(self.saver, "status"))
+        self.command(self.saver, "power", "bad", fail=True)
+        self.env["PICK"] = "Energia · Normal"
+        self.command(self.saver, "menu")
+        self.assertEqual(policy.read_text(), "normal\n")
+        self.command(self.saver, "power", "auto")
+        self.assertEqual(policy.read_text(), "auto\n")
+        self.assertEqual(self.command(self.saver, "performance").count("sem medição"), 4)
+        sample = dict(seconds=12, power="eco", cpu=7.1, peak_kib=8192, gpu_ms_s=1.23)
+        path = self.next_scene.with_name("performance-dragon-radar.json")
+        path.write_text(json.dumps(sample))
+        self.assertIn("Dragon Radar · económico · 12.0 s · CPU 7.1% · RAM 8.0 MiB · GPU 1.23",
+                      self.command(self.updater, "--performance"))
+        path.write_text(json.dumps(dict(sample, gpu_ms_s=None)))
+        self.assertIn("GPU indisponível", self.command(self.saver, "performance"))
+        path.write_bytes(b"invalid")
+        self.assertEqual(self.command(self.saver, "performance").count("sem medição"), 4)
+        self.assertFalse((self.home / "requests").exists())
+        self.assertEqual(self.next_scene.read_text(), "kame-house\n")
 
     def test_saver_respects_toggles_locks_and_unavailable_resources(self):
         self.saver_install()
@@ -278,6 +359,7 @@ fi
                 "omarchy/update.py", "omarchy/kame.py", "omarchy/uninstall.sh",
                 "omarchy/four-stars-kame.timer", "omarchy/four-stars-kame.service",
                 "omarchy/saver.py", "omarchy/four-stars-saver.desktop",
+                "omarchy/monitor.py", "omarchy/four-stars-compat",
                 "omarchy/screensaver/shell.qml", "omarchy/screensaver/Scenes.js"])
             self.assertEqual(local.read("omarchy/kame.py"), standard.read("omarchy/solar.py"))
             for name in ("omarchy/installer.py", "omarchy/update.py", "VERSION"):
@@ -383,7 +465,7 @@ fi
         selected = choice.lstat().st_ino, choice.resolve()
         shutil.copyfile(self.dist / ASSET, self.home / ASSET)
         assets = [{"name": name, "digest": "sha256:" + digest(self.dist / name)} for name in (BUNDLED, ASSET)]
-        (self.home / "release").write_text(json.dumps(dict(tag_name="v" + VERSION, draft=False,
+        (self.home / "release.json").write_text(json.dumps(dict(tag_name="v" + VERSION, draft=False,
                                                           prerelease=False, assets=assets)))
         self.assertIn(ASSET, self.command(self.updater, "--source"))
         self.assertIn(VERSION, self.command(self.updater, "--check"))
@@ -415,7 +497,7 @@ fi
         self.existing()
         other = {"name": BUNDLED, "digest": "sha256:" + digest(self.dist / BUNDLED)}
         for assets in ([other], [other, {"name": ASSET, "digest": None}]):
-            (self.home / "release").write_text(json.dumps(dict(tag_name="v" + VERSION, draft=False,
+            (self.home / "release.json").write_text(json.dumps(dict(tag_name="v" + VERSION, draft=False,
                                                               prerelease=False, assets=assets)))
             self.assertIn(ASSET, self.command(self.updater, "--check", fail=True))
             self.assertIn(ASSET, self.command(self.updater, fail=True))

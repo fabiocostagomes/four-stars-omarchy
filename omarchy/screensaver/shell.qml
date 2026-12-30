@@ -12,6 +12,41 @@ ShellRoot {
     readonly property int scene: Number(Quickshell.env("FOUR_STARS_SCENE"))
     readonly property string next: Quickshell.env("FOUR_STARS_NEXT") || ""
     property bool painted: false
+    property bool eco: false
+    property bool closing: false
+
+    function dismiss() {
+        if (closing) return
+        closing = true
+        if (!observer.running) {
+            Qt.quit()
+            return
+        }
+        // Quickshell kills children at shutdown. Close the pipe first so
+        // the observer can finish one sample, with a hard exit deadline.
+        exitDeadline.start()
+        observer.stdinEnabled = false
+    }
+
+    Timer {
+        id: exitDeadline
+        interval: 80
+        onTriggered: Qt.quit()
+    }
+
+    // A single observer exists only while this overlay is visible. Its stdin
+    // closes on dismissal. Missing metrics must never block the lock screen.
+    Process {
+        id: observer
+        command: ["/usr/bin/python3", "-I",
+                  Quickshell.env("HOME") + "/.local/share/four-stars/omarchy/monitor.py",
+                  String(Quickshell.processId), Quickshell.env("FOUR_STARS_NAME")]
+        stdinEnabled: true
+        onExited: if (root.closing) Qt.quit()
+        stdout: SplitParser {
+            onRead: data => { root.eco = data.trim() === "eco" }
+        }
+    }
     property double startTime: 0
 
     // Commit one step per launch, including on multi-monitor setups. Previews
@@ -28,13 +63,14 @@ ShellRoot {
         if (painted) return
         painted = true
         startTime = Date.now()
+        observer.running = true
         if (next) cursorFile.setText(next + "\n")
     }
 
     Timer {
         interval: 7000
         running: !root.painted
-        onTriggered: Qt.quit()
+        onTriggered: root.dismiss()
     }
 
     // Catch media keys and activity on a different seat/output, including
@@ -45,7 +81,7 @@ ShellRoot {
         property bool armed: false
         onIsIdleChanged: {
             if (isIdle) armed = true
-            else if (armed) Qt.quit()
+            else if (armed) root.dismiss()
         }
     }
 
@@ -55,9 +91,9 @@ ShellRoot {
         id: lockCheck
         command: ["timeout", "2s", "omarchy-shell", "lock", "isLocked"]
         stdout: StdioCollector {
-            onStreamFinished: if (text.trim() !== "false") Qt.quit()
+            onStreamFinished: if (text.trim() !== "false") root.dismiss()
         }
-        onExited: code => { if (code !== 0) Qt.quit() }
+        onExited: code => { if (code !== 0) root.dismiss() }
     }
 
     Timer {
@@ -98,7 +134,7 @@ ShellRoot {
                 antialiasing: true
                 focus: true
                 Component.onCompleted: forceActiveFocus()
-                Keys.onPressed: event => { event.accepted = true; Qt.quit() }
+                Keys.onPressed: event => { event.accepted = true; root.dismiss() }
                 property var draw: null
                 onCanvasSizeChanged: draw = null
                 onDprChanged: draw = null
@@ -108,16 +144,16 @@ ShellRoot {
                         draw(root.painted ? (Date.now() - root.startTime) / 1000 : 0)
                     } catch (error) {
                         console.error("Four Stars", error)
-                        Qt.quit()
+                        root.dismiss()
                     }
                 }
                 onPainted: if (draw) root.firstFrame()
 
                 Timer {
                     // The moonlit sea and drifting sphere move more slowly.
-                    interval: root.scene === 0 || root.scene === 2 ? 84 : 66
+                    interval: (root.scene === 0 || root.scene === 2 ? 84 : 66) * (root.eco ? 2 : 1)
                     repeat: true
-                    running: art.available && art.visible
+                    running: art.available && art.visible && !root.closing
                     onTriggered: art.requestPaint()
                 }
             }
@@ -131,10 +167,10 @@ ShellRoot {
                 property real originY: 0
                 onEntered: { originX = mouseX; originY = mouseY }
                 onPositionChanged: {
-                    if (Math.abs(mouseX - originX) + Math.abs(mouseY - originY) > 4) Qt.quit()
+                    if (Math.abs(mouseX - originX) + Math.abs(mouseY - originY) > 4) root.dismiss()
                 }
-                onPressed: Qt.quit()
-                onWheel: Qt.quit()
+                onPressed: root.dismiss()
+                onWheel: root.dismiss()
             }
         }
     }

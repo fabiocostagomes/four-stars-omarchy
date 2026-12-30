@@ -7,7 +7,7 @@ Um tema escuro inspirado em Dragon Ball, com contornos de janela em âmbar e tex
   <img src="four-stars.gif" alt="Goku vê Shenron sobre o mar. O seletor do Omarchy mostra céus noturnos e uma fogueira na neve." width="960">
 </picture>
 
-[English](../README.md) · [Protetores de ecrã](#protetores-de-ecrã) · [Capa estática](goku-shenron.png) · [Seletor de paisagens](selector.png) · [Versões e somas de verificação](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
+[English](../README.md) · [Roteiro](../ROADMAP.md) · [Protetores de ecrã](#protetores-de-ecrã) · [Capa estática](goku-shenron.png) · [Seletor de paisagens](selector.png) · [Versões e somas de verificação](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
 
 ## Instalar
 
@@ -78,6 +78,19 @@ A rotação avança uma posição por arranque, depois de aparecer o primeiro fo
 | `four-stars-saver preview super-saiyan` | Mostra a transformação. |
 | `four-stars-saver select kame-house` | Fixa a Kame House. Também podes usar `four-stars`, `dragon-radar` ou `super-saiyan`. |
 | `four-stars-saver select auto` | Retoma a rotação. |
+| `four-stars-saver power auto` | Segue o estado da bateria do computador. Usa `eco` ou `normal` para fixar o perfil. |
+| `four-stars-saver performance` | Consulta a última medição de cada um dos quatro protetores. |
+| `four-stars-update --compatibility` | Verifica a integração atual com o Omarchy sem abrir o protetor. |
+
+### Bateria e desempenho
+
+O modo automático reduz para metade a frequência de desenho quando a bateria do computador está a descarregar. Mantém a resolução, a duração da animação e os ficheiros dos fundos. Enquanto o protetor estiver visível, verifica a alimentação a cada três segundos. Podes também escolher o perfil de energia no menu dos protetores.
+
+Ao fechar, cada protetor guarda apenas a última medição em `~/.local/state/four-stars/performance-*.json`. A CPU é a média do processo Quickshell, em que 100% corresponde a um núcleo lógico. A RAM é o pico de memória residente. A GPU soma o tempo dos motores DRM desse processo, em milissegundos por segundo. Vários motores podem trabalhar em simultâneo. Se faltarem contadores, aparece **indisponível**. O relatório exclui o compositor e o processo de medição. Se fechares o protetor antes de haver uma amostra válida, mantém-se o último resultado. Os dados ficam no computador.
+
+### Atualizações do Omarchy
+
+A edição Dragon Ball instala `~/.config/omarchy/hooks/post-update.d/four-stars-compat`. Com a integração ativa, verifica os comandos do menu e da inatividade, as ferramentas e o perfil de início de sessão após cada atualização do Omarchy. Quando o tema Dragon Ball está selecionado, confirma também que o Bash encontra o protetor certo. Em caso de problema, avisa sem alterar as tuas definições. Para o diagnóstico completo, executa `four-stars-update --doctor`.
 
 As animações usam a sessão Wayland, o Quickshell, o `omarchy-shell` e o `omarchy-menu-select` do Omarchy. Funcionam sem rede e só correm durante a apresentação. O Omarchy continua a gerir os tempos de inatividade e o bloqueio. Se tiveres o protetor automático desligado ou a opção **Manter acordado** ativa, podes iniciar uma animação pelo menu com a sessão desbloqueada. O protetor de ecrã não substitui o bloqueio.
 
@@ -100,7 +113,7 @@ Guarda os teus fundos pessoais em `~/.config/omarchy/backgrounds/four-stars-omar
 
 ## Atualizar e verificar
 
-Usa `four-stars-update` para Dragon Ball e `four-stars-omarchy-update` para as paisagens. Ambos ficam em `~/.local/bin`. As atualizações em linha são manuais e usam o GitHub CLI autenticado.
+Usa `four-stars-update` para Dragon Ball e `four-stars-omarchy-update` para as paisagens. Ambos ficam em `~/.local/bin`. A partir da 1.4.1, ambos usam `curl` para consultar a API pública do GitHub a pedido. Dispensam conta e GitHub CLI. A soma SHA-256 de cada transferência tem de coincidir com a publicada pelo GitHub. Se a API estiver indisponível ou atingir o limite de pedidos, podes usar o método sem rede descrito abaixo.
 
 | Dragon Ball | Paisagens | Ação |
 | --- | --- | --- |
@@ -108,13 +121,13 @@ Usa `four-stars-update` para Dragon Ball e `four-stars-omarchy-update` para as p
 | `four-stars-update` | `four-stars-omarchy-update` | Transferir, verificar a soma SHA-256 e atualizar. |
 | `four-stars-update --source` | `four-stars-omarchy-update --source` | Ver o repositório e o pacote usado. |
 | `four-stars-update --doctor` | `four-stars-omarchy-update --doctor` | Verificar os ficheiros, o temporizador e a cópia anterior. |
-| `four-stars-update --performance` | `four-stars-omarchy-update --performance` | Consultar o espaço em disco e os dados do serviço. |
+| `four-stars-update --performance` | `four-stars-omarchy-update --performance` | Consultar o espaço em disco, os dados do serviço e, em Dragon Ball, as medições dos protetores. |
 | `four-stars-update --rollback` | `four-stars-omarchy-update --rollback` | Repor a versão anterior sem rede. |
 
 As atualizações de Dragon Ball usam **Four-Stars-Local.zip** e conservam os JPEG instalados. O ZIP completo serve para a primeira instalação ou para recuperar imagens em falta. O atualizador guarda uma versão anterior em `~/.local/state/four-stars/previous.zip` ou `~/.local/state/four-stars-omarchy/previous.zip`. Os ficheiros editados ficam protegidos. Para retirar o complemento solar, escolhe um fundo fixo e executa `bash omarchy/uninstall.sh` na pasta da respetiva edição.
 
 <details>
-<summary>Atualizar sem rede ou migrar a versão 1.1.0 de Dragon Ball</summary>
+<summary>Atualizar sem rede ou migrar das versões 1.1.0 a 1.4.0 de Dragon Ball sem GitHub CLI</summary>
 
 Transfere `Four-Stars-Local.zip` e `SHA256SUMS.txt` da [mesma versão](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest). Na pasta onde guardaste os dois ficheiros, executa os seguintes comandos.
 
@@ -137,6 +150,8 @@ bash scripts/check.sh --dragon-ball /caminho/Four-Stars-Dragon-Ball-4K.zip
 (cd dist && sha256sum --strict --check SHA256SUMS.txt)
 ```
 
-Para testar a rotação, a saída por teclado e rato e o bloqueio simulado numa sessão isolada do Sway, executa `bash scripts/check-screensavers.sh`. Acrescenta `--installed` para testar uma cópia da instalação local. Para testar o modo Retina, usa `SAVER_TEST_MODE=2880x1800 SAVER_TEST_SCALE=2 bash scripts/check-screensavers.sh`. Este teste opcional usa Sway, Quickshell, D-Bus, `jq`, `grim` e `wtype`.
+O [GitHub Actions](https://github.com/fabiocostagomes/four-stars-omarchy/actions/workflows/checks.yml) executa os testes em Python 3.11 e 3.13 nas alterações à `main`, nas etiquetas de versão, nos pedidos de integração e nas publicações. Quando é publicada uma versão, reconstrói os três pacotes, verifica os 30 JPEG e compara as somas de verificação com as dos ficheiros públicos.
+
+Para testar a rotação, a saída por teclado e rato e o bloqueio simulado numa sessão isolada do Sway, executa `bash scripts/check-screensavers.sh`. Acrescenta `--installed` para testar uma cópia da instalação local. Para testar o modo Retina, usa `SAVER_TEST_MODE=2880x1800 SAVER_TEST_SCALE=2 bash scripts/check-screensavers.sh`. Usa `SAVER_TEST_POWER=eco` para testar o perfil económico e `SAVER_TEST_RENDERER=gles2` para pedir aceleração gráfica em sistemas compatíveis. O modo por software usado por predefinição não fornece contadores de GPU por protetor. Este teste opcional usa Sway, Quickshell, D-Bus, `jq`, `grim` e `wtype`.
 
 A [licença MIT](../LICENSE) abrange o código, a [paleta](../colors.toml) e as [paisagens originais](artwork.md). As [ilustrações de Dragon Ball](../collection/ARTWORK.md), os desenhos e capturas dos protetores de ecrã, o GIF e a capa ficam de fora desta licença. O Four Stars é um projeto independente de fãs.

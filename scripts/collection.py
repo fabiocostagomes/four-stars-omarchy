@@ -19,6 +19,7 @@ PACKAGE = "Four-Stars-Dragon-Ball-4K.zip"
 PROGRAMS = ("LICENSE", "VERSION", "install.sh", "omarchy/uninstall.sh", "omarchy/update.py",
             "omarchy/installer.py", "omarchy/four-stars-kame.service", "omarchy/four-stars-kame.timer",
             "omarchy/saver.py", "omarchy/four-stars-saver.desktop",
+            "omarchy/monitor.py", "omarchy/four-stars-compat",
             "omarchy/screensaver/shell.qml", "omarchy/screensaver/Scenes.js")
 
 

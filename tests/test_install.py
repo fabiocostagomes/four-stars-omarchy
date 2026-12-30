@@ -48,18 +48,7 @@ case "$1" in
 esac
 """
 
-GH = """#!/usr/bin/env bash
-set -eu
-[[ $GH_PROMPT_DISABLED == 1 ]]
-echo "$*" >> "$HOME/requests"
-if [[ $1 == api ]]; then
-  [[ $4 == repos/fabiocostagomes/four-stars-omarchy/releases/latest ]]
-  cat "$HOME/release.json"
-else
-  [[ $1 == release && $2 == download && $5 == github.com/fabiocostagomes/four-stars-omarchy ]]
-  cp "$HOME/$7" "$9/$7"
-fi
-"""
+CURL = (ROOT / "tests/curl.sh").read_text()
 
 
 class InstallationTests(unittest.TestCase):
@@ -85,7 +74,7 @@ class InstallationTests(unittest.TestCase):
         self.prefs = self.home / ".config/four-stars-omarchy/location.json"
         self.prefs.parent.mkdir(parents=True)
         self.prefs.write_text('{"latitude":40,"longitude":-8}')
-        for name, script in (("systemctl", SYSTEMCTL), ("gh", GH)):
+        for name, script in (("systemctl", SYSTEMCTL), ("curl", CURL), ("gh", "#!/bin/bash\nexit 88\n")):
             tool = self.home / name
             tool.write_text(script)
             tool.chmod(0o755)
@@ -194,6 +183,40 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(self.command(self.updater, "--version").strip(), NEXT)
         self.assertIn("já está atualizado", self.command(self.updater))
         self.assertIn("mais recente", self.install(fail=True))
+
+    def test_public_release_rejects_bad_metadata_and_never_uses_gh(self):
+        self.install()
+        self.make_release()
+        release_file = self.home / "release.json"
+        valid = json.loads(release_file.read_text())
+        self.env["GH_TOKEN"] = "unused"
+        # A GitHub CLI failing on every call must have no effect.
+        self.assertIn(NEXT, self.command(self.updater, "--check"))
+        for bad in ({"tag_name": "v1.4.1/other"}, {"tag_name": "v1.4.1-rc"},
+                    {"prerelease": True}, {"draft": True}, {"draft": None},
+                    {"assets": valid["assets"] * 2}, {"assets": None}):
+            release_file.write_text(json.dumps({**valid, **bad}))
+            self.command(self.updater, fail=True)
+        for raw in ("[]", "not-json", "{}"):
+            release_file.write_text(raw)
+            self.command(self.updater, fail=True)
+        release_file.write_text(json.dumps(valid))
+        (self.home / "network-failure").touch()
+        self.assertIn("--offline", self.command(self.updater, fail=True))
+        self.assertNotIn("download", (self.home / "requests").read_text())
+        self.assertEqual(self.command(self.updater, "--version").strip(), VERSION)
+
+    def test_wrong_archive_and_mismatched_release_tag(self):
+        self.install()
+        self.make_release()
+        path = self.home / "release.json"
+        release = json.loads(path.read_text())
+        release["tag_name"] = "v99.1.0"
+        path.write_text(json.dumps(release))
+        self.assertIn("difere", self.command(self.updater, fail=True))
+        (self.home / ASSET).write_bytes(b"edited")
+        self.assertIn("SHA-256", self.command(self.updater, fail=True))
+        self.assertEqual(self.command(self.updater, "--version").strip(), VERSION)
 
     def test_invalid_download_and_local_edits(self):
         self.install()

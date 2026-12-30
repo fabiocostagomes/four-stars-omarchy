@@ -7,7 +7,7 @@ A dark Omarchy theme inspired by Dragon Ball, with amber borders and ivory text 
   <img src="docs/four-stars.gif" alt="Goku faces Shenron above the sea. The Omarchy picker shows night skies and a snowy campfire." width="960">
 </picture>
 
-[Português](docs/pt-PT.md) · [Screensavers](#screensavers) · [Static cover](docs/goku-shenron.png) · [Landscape preview](docs/selector.png) · [Releases and checksums](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
+[Português](docs/pt-PT.md) · [Roadmap](ROADMAP.md) · [Screensavers](#screensavers) · [Static cover](docs/goku-shenron.png) · [Landscape preview](docs/selector.png) · [Releases and checksums](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest)
 
 ## Install
 
@@ -78,6 +78,19 @@ Rotation advances once per launch, after the first frame appears. Each computer 
 | `four-stars-saver preview super-saiyan` | Preview the transformation. |
 | `four-stars-saver select kame-house` | Pin a scene. Other choices are `four-stars`, `dragon-radar` and `super-saiyan`. |
 | `four-stars-saver select auto` | Resume rotation. |
+| `four-stars-saver power auto` | Follow the computer's battery status. Use `eco` or `normal` to override it. |
+| `four-stars-saver performance` | Show the last measurement for each of the four scenes. |
+| `four-stars-update --compatibility` | Check the current Omarchy integration without starting an animation. |
+
+### Battery and performance
+
+Automatic mode halves the redraw rate while a system battery is discharging. The canvas resolution, animation timing and wallpaper files stay the same. The observer checks power changes every three seconds while a scene is visible. You can also choose an energy policy from the screensaver menu.
+
+After dismissal, each scene keeps one local summary in `~/.local/state/four-stars/performance-*.json`. CPU is the average for the Quickshell process (100% equals one logical core). RAM is peak resident memory. GPU is the sum of that process's DRM engine time in milliseconds per second. Engines can run concurrently. Unavailable counters show as **indisponível**. The report excludes the compositor and observer. A scene closed before a usable sample keeps its previous result. No measurements leave the computer.
+
+### Omarchy updates
+
+The Dragon Ball edition installs `~/.config/omarchy/hooks/post-update.d/four-stars-compat`. With integration enabled, this checks the menu and idle commands, utilities and login profile after an Omarchy update. It verifies Bash command resolution when Dragon Ball is active. The hook reports problems locally and leaves your settings alone. Run `four-stars-update --doctor` for the full check.
 
 The animations require a Wayland session with Omarchy's Quickshell, `omarchy-shell` and `omarchy-menu-select`. They run offline only while visible. Omarchy controls the idle and lock timers. **Stay Awake** and the screensaver toggle still apply to automatic launches. You can start a scene manually from the menu while the session is unlocked. The screensaver provides no authentication.
 
@@ -101,7 +114,7 @@ Keep your own images in `~/.config/omarchy/backgrounds/four-stars-omarchy/`. Res
 
 ## Updates and diagnostics
 
-Use `four-stars-update` for Dragon Ball and `four-stars-omarchy-update` for landscapes. Both are in `~/.local/bin` and display messages in Portuguese. Online updates are manual and require an authenticated GitHub CLI.
+Use `four-stars-update` for Dragon Ball and `four-stars-omarchy-update` for landscapes. Both are in `~/.local/bin` and display messages in Portuguese. From 1.4.1, both updaters use `curl` to check GitHub’s public release API on demand. No GitHub account or CLI is required. Each download must match the release asset’s SHA-256 digest. If the public API is unavailable or rate-limited, use the offline procedure below.
 
 | Dragon Ball | Landscapes | Action |
 | --- | --- | --- |
@@ -109,13 +122,13 @@ Use `four-stars-update` for Dragon Ball and `four-stars-omarchy-update` for land
 | `four-stars-update` | `four-stars-omarchy-update` | Download, verify SHA-256 and update. |
 | `four-stars-update --source` | `four-stars-omarchy-update --source` | Show the release source and ZIP. |
 | `four-stars-update --doctor` | `four-stars-omarchy-update --doctor` | Verify the local files, timer and backup. |
-| `four-stars-update --performance` | `four-stars-omarchy-update --performance` | Read disk and service metrics. |
+| `four-stars-update --performance` | `four-stars-omarchy-update --performance` | Read disk and service metrics, plus scene measurements for Dragon Ball. |
 | `four-stars-update --rollback` | `four-stars-omarchy-update --rollback` | Restore the previous managed version offline. |
 
 Dragon Ball updates use **Four-Stars-Local.zip** to keep installed JPEGs in place. The full ZIP is for a new installation or restoring missing images. The updater keeps one previous version in `~/.local/state/four-stars/previous.zip` or `~/.local/state/four-stars-omarchy/previous.zip`. Edited files are protected. To remove the solar add-on, select a fixed image and run `bash omarchy/uninstall.sh` from that edition's extracted ZIP.
 
 <details>
-<summary>Offline update or one-time migration from Dragon Ball 1.1.0</summary>
+<summary>Offline update or migration from Dragon Ball 1.1.0–1.4.0 without GitHub CLI</summary>
 
 Download `Four-Stars-Local.zip` and `SHA256SUMS.txt` from the [same release](https://github.com/fabiocostagomes/four-stars-omarchy/releases/latest). Run the following in their folder.
 
@@ -138,6 +151,8 @@ bash scripts/check.sh --dragon-ball /path/to/Four-Stars-Dragon-Ball-4K.zip
 (cd dist && sha256sum --strict --check SHA256SUMS.txt)
 ```
 
-Run `bash scripts/check-screensavers.sh` to test rotation, input and a simulated lock in a private headless Sway session. Add `--installed` to test a copy of the installed renderer. For a scaled display use `SAVER_TEST_MODE=2880x1800 SAVER_TEST_SCALE=2 bash scripts/check-screensavers.sh`. This optional test needs Sway, Quickshell, D-Bus, `jq`, `grim` and `wtype`.
+[GitHub Actions](https://github.com/fabiocostagomes/four-stars-omarchy/actions/workflows/checks.yml) runs the suite on Python 3.11 and 3.13 for pushes to `main`, version tags, pull requests and releases. Publishing a release also triggers a rebuild and checksum comparison for all three downloads, including the 30 verified JPEGs.
+
+Run `bash scripts/check-screensavers.sh` to test rotation, input and a simulated lock in a private headless Sway session. Add `--installed` to test a copy of the installed renderer. For a scaled display use `SAVER_TEST_MODE=2880x1800 SAVER_TEST_SCALE=2 bash scripts/check-screensavers.sh`. Set `SAVER_TEST_POWER=eco` to exercise the battery policy. Use `SAVER_TEST_RENDERER=gles2` to request hardware rendering on a compatible system. The default software renderer has no per-scene GPU counters. This optional test needs Sway, Quickshell, D-Bus, `jq`, `grim` and `wtype`.
 
 The [MIT license](LICENSE) covers the code, [palette](colors.toml) and [original landscapes](docs/artwork.md). The [Dragon Ball artwork](collection/ARTWORK.md), screensaver illustrations, captures, GIF and cover are excluded. Four Stars is an independent fan project.

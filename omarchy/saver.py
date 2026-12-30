@@ -2,6 +2,7 @@
 """Four Stars · Selecionar ou experimentar um protetor de ecrã do Dragon Ball."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -15,6 +16,8 @@ SHELL = APP / "screensaver/shell.qml"
 OMARCHY = HOME / ".local/state/omarchy"
 STATE = HOME / ".local/state/four-stars"
 CONFIG = HOME / ".config/four-stars/screensaver"
+POWER = CONFIG.with_name("screensaver.power")
+POWER_MODES = {"auto": "Automático (económico a bateria)", "normal": "Normal", "eco": "Económico"}
 NEXT = STATE / "screensaver.next"
 SCENES = {
     "four-stars": "Four Stars",
@@ -40,19 +43,38 @@ def upcoming(choice):
     return name if name in SCENES else ORDER[0]
 
 
-def select(name):
-    if CONFIG.is_symlink() or CONFIG.parent.is_symlink():
+def select(name, path=CONFIG):
+    if path.is_symlink() or path.parent.is_symlink():
         raise ValueError("Ligação simbólica inesperada na configuração dos protetores.")
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as tmp:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         pending = Path(tmp.name)
         try:
             tmp.write((name + "\n").encode())
             tmp.flush()
-            pending.replace(CONFIG)
+            pending.replace(path)
         finally:
             pending.unlink(missing_ok=True)
+    if path == POWER:
+        return f"Energia · {POWER_MODES[name]}"
     return f"Modo · {MODES[name]}"
+
+
+def performance():
+    print("Última execução medida de cada protetor · CPU de um núcleo · pico de memória residente")
+    for scene, label in SCENES.items():
+        path = STATE / f"performance-{scene}.json"
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024:
+                raise ValueError()
+            data = json.loads(path.read_bytes())
+            power = {"eco": "económico", "normal": "normal", "mixed": "misto"}[data["power"]]
+            busy = data["gpu_ms_s"]
+            gpu = "indisponível" if busy is None else f"{busy:.2f} ms/s de motor(es) DRM"
+            print(f"{label} · {power} · {data['seconds']:.1f} s · CPU {data['cpu']:.1f}% · "
+                  f"RAM {data['peak_kib'] / 1024:.1f} MiB · GPU {gpu}")
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            print(f"{label} · sem medição")
 
 
 def configure(enabled):
@@ -78,6 +100,12 @@ def status():
     print("Tema Dragon Ball ·", "ativo" if read(OMARCHY / "current/theme.name") == "dragon-ball" else "inativo")
     choice = mode()
     print("Modo ·", MODES[choice])
+    policy = read(POWER)
+    print("Energia ·", POWER_MODES.get(policy, POWER_MODES["auto"]))
+    if policy not in ("normal", "eco") and (APP / "monitor.py").is_file():
+        detected = subprocess.run([sys.executable, "-I", APP / "monitor.py", "--power"],
+                                  capture_output=True, timeout=3, text=True)
+        print("Perfil atual ·", POWER_MODES.get(detected.stdout.strip(), "indisponível"))
     print("Seguinte ·", SCENES[upcoming(choice)])
     if blocked():
         print("O Omarchy tem o protetor automático desativado ou está em «Manter acordado».")
@@ -105,6 +133,7 @@ def launch(force=False, preview=None):
     if advance and NEXT.is_symlink():
         raise ValueError("Ligação simbólica inesperada no estado da rotação.")
     os.environ["FOUR_STARS_SCENE"] = str(index)
+    os.environ["FOUR_STARS_NAME"] = ORDER[index]
     os.environ["FOUR_STARS_NEXT"] = ORDER[(index + 1) % len(ORDER)] if advance else ""
     # Replace this process so signals from Omarchy reach the overlay. One
     # Quickshell instance covers every output and commits the next scene.
@@ -123,11 +152,12 @@ def menu():
     start = f"Iniciar agora · {SCENES[upcoming(current)]}"
     options = {MODES["auto"]: "auto", **{f"Fixar · {label}": key for key, label in SCENES.items()}}
     previews = {f"Ver · {label}": key for key, label in SCENES.items()}
+    energy = {f"Energia · {label}": key for key, label in POWER_MODES.items()}
     selected = next(label for label, key in options.items() if key == current)
     enabled = integrated()
     toggle = ("Desativar" if enabled else "Ativar") + " integração no Omarchy"
     result = subprocess.run(["omarchy-menu-select", "Four Stars · Protetores de ecrã",
-                             start, *options, *previews, toggle, "--", "--selected", selected, "--width", "580"],
+                             start, *options, *previews, *energy, toggle, "--", "--selected", selected, "--width", "580"],
                             capture_output=True, text=True)
     if result.returncode == 1:  # Escape
         return
@@ -139,6 +169,8 @@ def menu():
         notify(select(options[choice]))
     elif choice in previews:
         launch(force=True, preview=previews[choice])
+    elif choice in energy:
+        notify(select(energy[choice], POWER))
     elif choice == toggle:
         notify(configure(not enabled))
 
@@ -151,6 +183,8 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("menu", help="Abrir o seletor do Omarchy.")
     actions.add_parser("status", help="Consultar o modo e o próximo protetor.")
+    actions.add_parser("performance", help="Ver as últimas medições de CPU, memória e GPU.")
+    actions.add_parser("power", help="Escolher o modo de energia.").add_argument("policy", choices=POWER_MODES)
     actions.add_parser("enable", help="Ativar a integração com o tema Dragon Ball.")
     actions.add_parser("disable", help="Repor o protetor original do Omarchy.")
     actions.add_parser("force", help="Abrir o próximo protetor pelo menu.")
@@ -159,6 +193,10 @@ def main():
     args = parser.parse_args()
     if args.action == "status":
         status()
+    elif args.action == "performance":
+        performance()
+    elif args.action == "power":
+        print(select(args.policy, POWER))
     elif args.action == "force":
         launch(force=True)
     elif args.action == "menu":

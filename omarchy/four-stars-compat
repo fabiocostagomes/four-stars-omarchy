@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# A failed check is advisory. Never interrupt the other post-update hooks.
+if ! timeout 12s "$HOME/.local/bin/four-stars-update" --compatibility; then
+  echo "Four Stars · Verifica a integração com four-stars-update --doctor." >&2
+  if command -v notify-send >/dev/null; then
+    timeout 3s notify-send -a 'Four Stars' 'Four Stars' \
+      'A integração com o Omarchy precisa de atenção. Executa four-stars-update --doctor.' || :
+  fi
+fi
+exit 0

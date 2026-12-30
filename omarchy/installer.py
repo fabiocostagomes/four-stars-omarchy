@@ -52,7 +52,11 @@ CYCLES = {
 GROUPED = {2, 21, 22}.union(*CYCLES.values())
 UPDATER = HOME / ".local/bin" / f"{APP}-update"
 SAVER = HOME / ".local/bin/four-stars-saver"
-EXECUTABLES = {UPDATER, SAVER}
+POST_UPDATE = HOME / ".config/omarchy/hooks/post-update.d/four-stars-compat"
+ENABLED = STATE / "screensaver.enabled"
+EXECUTABLES = {UPDATER, SAVER, POST_UPDATE}
+INTEGRATION = {"omarchy/four-stars-compat": POST_UPDATE,
+               "omarchy/monitor.py": DATA / "omarchy/monitor.py"}
 SAVERS = {"omarchy/saver.py": SAVER,
           "omarchy/screensaver/Scenes.js": DATA / "omarchy/screensaver/Scenes.js",
           "omarchy/screensaver/shell.qml": DATA / "omarchy/screensaver/shell.qml",
@@ -163,6 +167,8 @@ def destinations(marker, names, hidden=()):
     # Older backups have none of the four entries. Accept only a complete set.
     if LOCAL and SAVERS.keys() & set(names):
         files.update(SAVERS)
+    if LOCAL and INTEGRATION.keys() & set(names):
+        files.update(INTEGRATION)
     numbers = set()
     for name in names:
         if name in files:
@@ -177,7 +183,7 @@ def destinations(marker, names, hidden=()):
         if name in hidden and (not LOCAL or number not in GROUPED):
             raise ValueError(f"Variante desconhecida em {name}")
         files[name] = (VARIANTS if name in hidden else VISIBLE) / Path(name).name
-    if not set(hidden) <= set(names) - BASE.keys() - SAVERS.keys():
+    if not set(hidden) <= set(names) - BASE.keys() - SAVERS.keys() - INTEGRATION.keys():
         raise ValueError("Lista de variantes inválida.")
     if not numbers or set(names) != files.keys():
         raise ValueError("Faltam fundos ou ficheiros do tema.")
@@ -244,6 +250,9 @@ def read_state(marker, raw=None):
     if (LOCAL and marker == BASE_STATE and version(state["version"]) >= (1, 4, 0)
             and not SAVERS.keys() <= hashes.keys()):
         raise ValueError("O registo dos protetores de ecrã está incompleto.")
+    if (LOCAL and marker == BASE_STATE and version(state["version"]) >= (1, 4, 1)
+            and not INTEGRATION.keys() <= hashes.keys()):
+        raise ValueError("O registo de integração com o Omarchy está incompleto.")
     if "cycles" in state and (not LOCAL or marker != SOLAR_STATE or state["cycles"] != CYCLES):
         raise ValueError("Registo de conjuntos dinâmicos inválido.")
     return state
@@ -306,12 +315,12 @@ def package(marker, release, images=None):
         state = dict(previous, version=release, files=previous["files"].copy())
         names = [k for k in state["files"] if k.startswith("omarchy/")]
         if marker == BASE_STATE:
-            names.extend(k for k in SAVERS if k not in names)
+            names.extend(k for k in (*SAVERS, *INTEGRATION) if k not in names)
     else:
         names = list(SOLAR if marker == SOLAR_STATE else BASE)
         if marker == BASE_STATE:
             if COMPLETE:
-                names.extend(SAVERS)
+                names.extend((*SAVERS, *INTEGRATION))
                 names.extend(k for k in images if k.startswith(PREFIX + "backgrounds/"))
             else:
                 names.extend(str(p.relative_to(ROOT)) for p in sorted((ROOT / "backgrounds").glob("*.jpg")))
@@ -639,6 +648,11 @@ def install(args, stage, archive):
             check_path(BACKUP)
             make_backup(release, include_solar and not fresh, stage)
 
+    if LOCAL and args.rollback and POST_UPDATE in changes and changes[POST_UPDATE] is None:
+        changes.update(saver_preference(False))
+    elif (LOCAL and not args.rollback and not settings and not ENABLED.exists()
+          and PROFILE.is_file() and not PROFILE.is_symlink() and HOOK in PROFILE.read_bytes()):
+        changes.update(saver_preference(True))
     targets = protect_outputs(changes, solar, base) if solar else set()
     refresh = bool(solar and (any(not path.exists() for path in targets) or RAIN in changes
                               or set(SOLAR.values()) & changes.keys() or targets & changes.keys()))
@@ -698,6 +712,59 @@ def remove_addon(stage):
     print("Complemento removido. Todos os fundos fixos estão disponíveis.")
 
 
+def saver_preference(enable):
+    """Remember opt-in independently so a replaced login profile can be detected."""
+    check_path(ENABLED)
+    if ENABLED.exists() and ENABLED.read_bytes() != b"enabled\n":
+        raise ValueError(f"Ficheiro local diferente em {ENABLED}.")
+    if ENABLED.exists() == enable:
+        return {}
+    return {ENABLED: b"enabled\n" if enable else None}
+
+
+def compatibility():
+    """Check the Omarchy call sites, without launching a saver or changing idle settings."""
+    issues = []
+    raw = PROFILE.read_bytes() if PROFILE.is_file() and not PROFILE.is_symlink() else b""
+    if b"Four Stars screensaver" not in raw and not ENABLED.exists():
+        print("Integração dos protetores inativa por opção.")
+        return issues
+    if raw.count(HOOK) != 1 or raw.count(b"Four Stars screensaver") != 2:
+        issues.append("Bloco Four Stars em falta ou alterado em ~/.bash_profile.")
+    for command in ("qs", "omarchy-shell", "omarchy-menu-select", "omarchy-launch-screensaver"):
+        if not shutil.which(command):
+            issues.append(f"Comando indisponível · {command}")
+    base = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy")
+    # Require the known launch contract, not a particular distribution version.
+    login = r'"bash"\s*,\s*"-lc"\s*,\s*command\b'
+    checks = {
+        "shell/plugins/services/idle/Service.qml": (login, r'\bomarchy-launch-screensaver["\']'),
+        "shell/Commons/Util.qml": (login,),
+        "default/omarchy/omarchy-menu.jsonc": (r'"action"\s*:\s*"omarchy-launch-screensaver force"',),
+    }
+    for relative, patterns in checks.items():
+        try:
+            content = (base / relative).read_text()
+            if all(re.search(pattern, content) for pattern in patterns):
+                continue
+        except (OSError, UnicodeError):
+            pass
+        issues.append(f"Confirmar o comando de arranque em {relative}.")
+    if active_theme():
+        try:
+            result = subprocess.run(["/usr/bin/bash", "-lc", "type -p omarchy-launch-screensaver"],
+                                    capture_output=True, timeout=4, check=True)
+            if result.stdout.splitlines()[-1:] != [os.fsencode(SAVER)] or not os.access(SAVER, os.X_OK):
+                issues.append("O Bash do Omarchy não selecionou four-stars-saver.")
+        except (OSError, subprocess.SubprocessError):
+            issues.append("Não foi possível verificar o Bash de início de sessão.")
+    else:
+        print("Tema Dragon Ball inativo · resolução do comando adiada.")
+    if not issues:
+        print("Compatibilidade com o Omarchy · menu e inatividade reconhecidos.")
+    return issues
+
+
 def doctor():
     """Inspect installed files and timer locally. Do not repair or change the selection."""
     issues = []
@@ -713,6 +780,7 @@ def doctor():
     print(f"Fundos fixos · {count} · variantes agrupadas · {len(base.get('hidden', []))}")
     if LOCAL and "omarchy/saver.py" in base["files"]:
         print("Protetores de ecrã · 4 · four-stars-saver menu")
+        issues.extend(compatibility())
     current = OMARCHY / "current"
     if active_theme():
         if not (current / "background").is_file():
@@ -812,6 +880,13 @@ def performance():
     print(f"Fundos dinâmicos · {mib(solar)}")
     print(f"Cópia anterior · {mib(backup)}")
     print(f"Total · {mib(theme + solar + backup)}")
+    if LOCAL and "omarchy/saver.py" in base["files"]:
+        check_path(SAVER)
+        if SAVER.is_file() and digest(SAVER) == base["files"]["omarchy/saver.py"]:
+            sys.stdout.flush()
+            subprocess.run([sys.executable, "-I", SAVER, "performance"], check=True, timeout=5)
+        else:
+            print("Métricas dos protetores indisponíveis. Verifica a instalação com --doctor.")
     if not solar:
         print("Complemento solar não instalado.")
         return
@@ -852,6 +927,7 @@ def main():
     mode.add_argument("--base-only", action="store_true",
                       help=argparse.SUPPRESS if CODE_ONLY else "Instalar só os fundos fixos e o atualizador.")
     if LOCAL:
+        mode.add_argument("--compatibility", action="store_true", help="Verificar o arranque pelo Omarchy.")
         mode.add_argument("--saver", choices=("on", "off"), help=argparse.SUPPRESS)
         mode.add_argument("--show-all", action="store_true", help="Mostrar também todas as variantes fixas.")
         mode.add_argument("--group", action="store_true", help="Agrupar as variantes dos fundos dinâmicos.")
@@ -867,6 +943,11 @@ def main():
     args = parser.parse_args()
     if args.remove_addon and args.dry_run:
         parser.error("--remove-addon não aceita --dry-run")
+    if getattr(args, "compatibility", False):
+        problems = compatibility()
+        for problem in problems:
+            print(f"Verificar · {problem}", file=sys.stderr)
+        sys.exit(int(bool(problems)))
     if args.doctor:
         return doctor()
     if args.performance:
@@ -885,9 +966,9 @@ def main():
             if enable and (not os.access(SAVER, os.X_OK) or not shutil.which("qs")):
                 raise ValueError("Instala a edição Dragon Ball e o Quickshell antes de ativar os protetores.")
             changes = saver_profile(enable)
+            changes.update(saver_preference(enable))
             if not args.dry_run:
-                for path, content in changes.items():
-                    write(path, content, install_mode(path))
+                apply(changes, False, False, [], stage, False, None, set())
             print("Protetores Four Stars ·", "ativados" if enable else "desativados",
                   "· simulação" if args.dry_run else "")
             return
