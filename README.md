@@ -60,26 +60,24 @@ Keep personal additions in `~/.config/omarchy/backgrounds/dragon-ball/` with uni
 
 ## Screensavers
 
-The Dragon Ball edition includes four silent Quickshell animations. Open **Four Stars Screensavers** in the app launcher or run `four-stars-saver menu`. Choose **Ver** to preview a scene, **Fixar** to keep a favourite or **Rotação automática** to cycle through all four.
+The Dragon Ball edition includes three silent Quickshell animations. Open **Four Stars Screensavers** in the app launcher or run `four-stars-saver menu`. Choose **Ver** to preview a scene, **Fixar** to keep a favourite or **Rotação automática** to cycle through all three.
 
-| 1 · Four Stars | 2 · Dragon Radar |
-|:---:|:---:|
-| ![An amber sphere made of terminal characters](docs/screensavers/four-stars.jpg) | ![A green sweep tracks seven signals](docs/screensavers/dragon-radar.jpg) |
-| **3 · Kame House** | **4 · Super Saiyan** |
-| ![Moonlight and a warm window reflected in the sea](docs/screensavers/kame-house.jpg) | ![Goku rises as his hair turns gold and rocks float around him](docs/screensavers/super-saiyan.jpg) |
+| 1 · Four Stars | 2 · Dragon Radar | 3 · Kame House |
+|:---:|:---:|:---:|
+| ![An amber sphere made of terminal characters](docs/screensavers/four-stars.jpg) | ![A green sweep tracks seven signals](docs/screensavers/dragon-radar.jpg) | ![Moonlight and a warm window reflected in the sea](docs/screensavers/kame-house.jpg) |
 
 Run `four-stars-saver enable` once to connect **System → Screensaver** and Omarchy's idle launcher to the active Dragon Ball theme. Integration is optional. It adds a marked block to `~/.bash_profile` for the two Bash login commands that Omarchy runs. Other themes keep their own screensaver. Run `four-stars-saver disable` to remove the block. The installer leaves this opt-in to you.
 
-Rotation advances once per launch, after the first frame appears. Each computer remembers its next scene locally. A preview or pinned scene leaves that position unchanged. The Goku transformation repeats every 18 seconds. Move the pointer or press a key to dismiss the overlay.
+Rotation advances once per launch, after the first frame appears. Each computer remembers its next scene locally. A preview or pinned scene leaves that position unchanged. Move the pointer or press a key to dismiss the overlay.
 
 | Command | Action |
 | --- | --- |
 | `four-stars-saver status` | Check the mode, integration and next scene. |
-| `four-stars-saver preview super-saiyan` | Preview the transformation. |
-| `four-stars-saver select kame-house` | Pin a scene. Other choices are `four-stars`, `dragon-radar` and `super-saiyan`. |
+| `four-stars-saver preview dragon-radar` | Preview Dragon Radar. |
+| `four-stars-saver select kame-house` | Pin a scene. Other choices are `four-stars` and `dragon-radar`. |
 | `four-stars-saver select auto` | Resume rotation. |
 | `four-stars-saver power auto` | Follow the computer's battery status. Use `eco` or `normal` to override it. |
-| `four-stars-saver performance` | Show the last measurement for each of the four scenes. |
+| `four-stars-saver performance` | Show the last measurement for each of the three scenes. |
 | `four-stars-update --compatibility` | Check the current Omarchy integration without starting an animation. |
 
 ### Battery and performance

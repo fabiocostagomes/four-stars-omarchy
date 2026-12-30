@@ -23,7 +23,6 @@ SCENES = {
     "four-stars": "Four Stars",
     "dragon-radar": "Dragon Radar",
     "kame-house": "Kame House",
-    "super-saiyan": "Son Goku · Super Guerreiro",
 }
 ORDER = tuple(SCENES)
 MODES = {"auto": "Rotação automática", **SCENES}

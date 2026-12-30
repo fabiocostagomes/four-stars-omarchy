@@ -96,7 +96,7 @@ four-stars-saver power "$SAVER_TEST_POWER"
 [[ $(bash -lc 'type -p omarchy-launch-screensaver') == "$HOME/.local/bin/four-stars-saver" ]]
 pointer="$HOME/.local/state/four-stars/screensaver.next"
 n=0
-for next in dragon-radar kame-house super-saiyan four-stars; do
+for next in dragon-radar kame-house four-stars; do
   n=$((n + 1))
   if (( n == 1 )); then
     bash -lc '[[ $(omarchy-shell lock isLocked 2>/dev/null) == "true" ]] || omarchy-launch-screensaver' >"scene-$n.log" 2>&1 &
@@ -111,7 +111,7 @@ for next in dragon-radar kame-house super-saiyan four-stars; do
   done
   sleep .35
   timeout 4s grim -s 0.5 -t ppm before.ppm
-  if (( n == 4 )); then sleep 5.6; else sleep 1; fi
+  sleep 1
   timeout 4s grim -s 0.5 -t ppm after.ppm
   if (( n == 1 )); then
     # Motion alone misses a cropped static layer on a scaled display.
@@ -136,7 +136,7 @@ PY
   fi
   if cmp -s before.ppm after.ppm; then echo "Frozen scene $n" >&2; exit 1; fi
   case "$n" in
-    1|4) timeout 2s wtype -s 60 -k space ;;
+    1) timeout 2s wtype -s 60 -k space ;;
     2) timeout 2s swaymsg -s "$SWAYSOCK" 'seat seat0 cursor move 120 50' >/dev/null ;;
     3) touch "$HOME/locked" ;;
   esac
@@ -151,11 +151,11 @@ PY
   echo "Scene $n animated and dismissed · next $next"
 done
 four-stars-saver performance | tee performance.log
-[[ $(grep -c ' · GPU ' performance.log) == 4 ]]
+[[ $(grep -c ' · GPU ' performance.log) == "$n" ]]
 if [[ $SAVER_TEST_POWER != auto ]]; then
   label=normal
   if [[ $SAVER_TEST_POWER == eco ]]; then label=económico; fi
-  [[ $(grep -c " · $label · " performance.log) == 4 ]]
+  [[ $(grep -c " · $label · " performance.log) == "$n" ]]
 fi
 four-stars-saver disable
 cmp original "$HOME/.bash_profile"

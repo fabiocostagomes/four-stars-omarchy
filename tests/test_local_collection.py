@@ -244,11 +244,11 @@ esac
     def test_saver_preferences_rotation_and_preview(self):
         self.saver_install()
         # Quickshell writes the returned cursor only on first paint.
-        for i, name in enumerate(("dragon-radar", "kame-house", "super-saiyan", "four-stars")):
+        for i, name in enumerate(("dragon-radar", "kame-house", "four-stars")):
             self.assertEqual(self.command(self.saver, "force").strip(), f"{i}/{name}")
             self.next_scene.write_text(name + "\n")
         self.next_scene.write_text("kame-house\n")
-        self.assertEqual(self.command(self.saver, "preview", "super-saiyan").strip(), "3/")
+        self.assertEqual(self.command(self.saver, "preview", "dragon-radar").strip(), "1/")
         self.command(self.saver, "select", "dragon-radar")
         self.assertEqual(self.command(self.saver).strip(), "1/")
         self.assertEqual(self.command(self.saver, "force").strip(), "1/")
@@ -256,15 +256,31 @@ esac
         self.assertIn("Dragon Radar", self.command(self.saver, "status"))
         self.env["PICK"] = "Ver · Four Stars"
         self.assertEqual(self.command(self.saver, "menu").strip(), "0/")
-        self.env["PICK"] = "Fixar · Son Goku · Super Guerreiro"
+        self.env["PICK"] = "Fixar · Four Stars"
         self.command(self.saver, "menu")
-        self.assertEqual(self.command(self.saver).strip(), "3/")
+        self.assertEqual(self.command(self.saver).strip(), "0/")
         self.command(self.saver, "select", "auto")
         self.assertEqual(self.next_scene.read_text(), "kame-house\n")
-        self.assertEqual(self.command(self.saver).strip(), "2/super-saiyan")
+        self.assertEqual(self.command(self.saver).strip(), "2/four-stars")
         self.next_scene.write_text("invalid")
         self.assertEqual(self.command(self.saver).strip(), "0/dragon-radar")
         self.command(self.saver, "select", "../invalid", fail=True)
+
+    def test_removed_saver_cannot_be_selected_and_old_preferences_recover(self):
+        self.saver_install()
+        config = self.home / ".config/four-stars/screensaver"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text("super-saiyan\n")
+        self.next_scene.write_text("super-saiyan\n")
+        self.assertIn("Rotação automática", self.command(self.saver, "status"))
+        self.assertEqual(self.command(self.saver, "force").strip(), "0/dragon-radar")
+        self.next_scene.write_text("kame-house\n")
+        self.assertEqual(self.command(self.saver).strip(), "2/four-stars")
+        for action in ("preview", "select"):
+            self.command(self.saver, action, "super-saiyan", fail=True)
+        self.assertNotIn("Goku", self.command(self.saver, "performance"))
+        self.assertIn("Protetores de ecrã · 3", self.command(self.updater, "--doctor"))
+        self.assertEqual(self.next_scene.read_text(), "kame-house\n")
 
     def test_saver_energy_and_local_report_preserve_rotation(self):
         self.saver_install()
@@ -281,7 +297,7 @@ esac
         self.assertEqual(policy.read_text(), "normal\n")
         self.command(self.saver, "power", "auto")
         self.assertEqual(policy.read_text(), "auto\n")
-        self.assertEqual(self.command(self.saver, "performance").count("sem medição"), 4)
+        self.assertEqual(self.command(self.saver, "performance").count("sem medição"), 3)
         sample = dict(seconds=12, power="eco", cpu=7.1, peak_kib=8192, gpu_ms_s=1.23)
         path = self.next_scene.with_name("performance-dragon-radar.json")
         path.write_text(json.dumps(sample))
@@ -290,7 +306,7 @@ esac
         path.write_text(json.dumps(dict(sample, gpu_ms_s=None)))
         self.assertIn("GPU indisponível", self.command(self.saver, "performance"))
         path.write_bytes(b"invalid")
-        self.assertEqual(self.command(self.saver, "performance").count("sem medição"), 4)
+        self.assertEqual(self.command(self.saver, "performance").count("sem medição"), 3)
         self.assertFalse((self.home / "requests").exists())
         self.assertEqual(self.next_scene.read_text(), "kame-house\n")
 

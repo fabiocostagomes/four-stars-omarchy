@@ -779,7 +779,7 @@ def doctor():
     count = sum(name.startswith(PREFIX + "backgrounds/") for name in base["files"])
     print(f"Fundos fixos · {count} · variantes agrupadas · {len(base.get('hidden', []))}")
     if LOCAL and "omarchy/saver.py" in base["files"]:
-        print("Protetores de ecrã · 4 · four-stars-saver menu")
+        print("Protetores de ecrã · 3 · four-stars-saver menu")
         issues.extend(compatibility())
     current = OMARCHY / "current"
     if active_theme():

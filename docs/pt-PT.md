@@ -60,26 +60,24 @@ Podes acrescentar fundos com nomes próprios em `~/.config/omarchy/backgrounds/d
 
 ## Protetores de ecrã
 
-A edição Dragon Ball inclui quatro animações silenciosas em Quickshell. Procura **Four Stars** no lançador de aplicações ou executa `four-stars-saver menu`. Escolhe **Ver** para experimentar, **Fixar** para manter um favorito ou **Rotação automática** para alternar entre os quatro.
+A edição Dragon Ball inclui três animações silenciosas em Quickshell. Procura **Four Stars** no lançador de aplicações ou executa `four-stars-saver menu`. Escolhe **Ver** para experimentar, **Fixar** para manter um favorito ou **Rotação automática** para alternar entre os três.
 
-| 1 · Four Stars | 2 · Dragon Radar |
-|:---:|:---:|
-| ![Esfera âmbar formada por caracteres de terminal](screensavers/four-stars.jpg) | ![O feixe verde do radar deteta sete sinais](screensavers/dragon-radar.jpg) |
-| **3 · Kame House** | **4 · Super Guerreiro** |
-| ![O luar e a luz da janela refletem-se no mar](screensavers/kame-house.jpg) | ![O cabelo de Son Goku fica dourado e as rochas levitam](screensavers/super-saiyan.jpg) |
+| 1 · Four Stars | 2 · Dragon Radar | 3 · Kame House |
+|:---:|:---:|:---:|
+| ![Esfera âmbar formada por caracteres de terminal](screensavers/four-stars.jpg) | ![O feixe verde do radar deteta sete sinais](screensavers/dragon-radar.jpg) | ![O luar e a luz da janela refletem-se no mar](screensavers/kame-house.jpg) |
 
 Para ligar as animações à opção **Sistema → Screensaver** e ao arranque por inatividade do Omarchy, executa `four-stars-saver enable` uma vez. Esta integração é opcional. Acrescenta um bloco identificado ao `~/.bash_profile` para os dois comandos de arranque que o Omarchy executa com Bash. Só tem efeito quando o tema Dragon Ball está ativo. Para remover o bloco, usa `four-stars-saver disable`.
 
-A rotação avança uma posição por arranque, depois de aparecer o primeiro fotograma. Cada computador guarda a sua posição. Podes ver uma pré-visualização ou fixar uma animação sem perder a vez da seguinte. A transformação do Son Goku repete-se a cada 18 segundos. Para sair, move o rato ou prime uma tecla.
+A rotação avança uma posição por arranque, depois de aparecer o primeiro fotograma. Cada computador guarda a sua posição. Podes ver uma pré-visualização ou fixar uma animação sem perder a vez da seguinte. Para sair, move o rato ou prime uma tecla.
 
 | Comando | Resultado |
 | --- | --- |
 | `four-stars-saver status` | Mostra o modo, o estado da integração e o próximo protetor. |
-| `four-stars-saver preview super-saiyan` | Mostra a transformação. |
-| `four-stars-saver select kame-house` | Fixa a Kame House. Também podes usar `four-stars`, `dragon-radar` ou `super-saiyan`. |
+| `four-stars-saver preview dragon-radar` | Mostra o Dragon Radar. |
+| `four-stars-saver select kame-house` | Fixa a Kame House. Também podes usar `four-stars` ou `dragon-radar`. |
 | `four-stars-saver select auto` | Retoma a rotação. |
 | `four-stars-saver power auto` | Segue o estado da bateria do computador. Usa `eco` ou `normal` para fixar o perfil. |
-| `four-stars-saver performance` | Consulta a última medição de cada um dos quatro protetores. |
+| `four-stars-saver performance` | Consulta a última medição de cada um dos três protetores. |
 | `four-stars-update --compatibility` | Verifica a integração atual com o Omarchy sem abrir o protetor. |
 
 ### Bateria e desempenho

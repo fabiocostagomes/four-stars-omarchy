@@ -13,7 +13,7 @@
 ## 1.5.0 · Propostas
 
 - [ ] **Four Stars Control Center** — Reunir num painel gráfico a escolha de fundos e protetores, a chuva, as atualizações e as preferências.
-- [ ] **Favoritos** — Deixar cada pessoa escolher quais dos quatro protetores entram na rotação automática, preservando a posição ao abrir uma pré-visualização.
+- [ ] **Favoritos** — Deixar cada pessoa escolher quais dos protetores entram na rotação automática, preservando a posição ao abrir uma pré-visualização.
 - [ ] **Transições suaves** — Experimentar uma passagem gradual entre as fases dos fundos dinâmicos. Medir a memória durante a transição e parar o processamento assim que terminar.
 - [ ] **Modo noturno** — Reduzir progressivamente o brilho do fundo à noite, com intensidade configurável e sem alterar o brilho físico do monitor.
 - [ ] **Instalação por resolução** — Escolher uma coleção adequada ao ecrã, incluindo portáteis 16∶10, 4K e uma opção 5K para 5120 × 2880. Distinguir originais de ampliações e manter a escolha do fundo durante a migração.
